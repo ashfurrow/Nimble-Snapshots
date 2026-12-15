@@ -2,30 +2,13 @@ import ObjectiveC
 import QuartzCore
 import UIKit
 
+@MainActor
 enum DeterministicDrawingHelper {
-    static func normalizeForSnapshot<T: Snapshotable>(_ view: T, completion: @escaping (T) -> Void) {
-        guard let snapshotView = view.snapshotObject else {
-            completion(view)
-            return
-        }
-
-        snapshotView.setNeedsLayout()
-        snapshotView.layoutIfNeeded()
-
-        // Force all subviews to complete their layout
+    static func normalizeForSnapshot(_ snapshotView: UIView) {
         normalizeViewHierarchyLayout(snapshotView)
-
-        // Normalize drawing state for all custom drawRect views
         normalizeDrawRectViews(snapshotView)
-
-        CATransaction.flush()
-
         snapshotView.setNeedsDisplay()
-
-        // Allow one run loop cycle for any pending operations
-        DispatchQueue.main.async {
-            completion(view)
-        }
+        CATransaction.flush()
     }
 
     private static func normalizeViewHierarchyLayout(_ view: UIView) {

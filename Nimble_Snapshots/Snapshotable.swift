@@ -1,10 +1,11 @@
 #if canImport(SwiftUI)
     import Foundation
+    import Nimble
     import SwiftUI
     import UIKit
 
     /// Controls the rendering size of a SwiftUI snapshot.
-    public enum SnapshotSize {
+    public enum SnapshotSize: Sendable {
         /// Full device screen bounds.
         case device
         /// Fixed custom size.
@@ -17,6 +18,7 @@
     }
 
     extension SwiftUI.View {
+        @MainActor
         func snapshotable(size: SnapshotSize) -> Snapshotable {
             let controller = UIHostingController(rootView: self)
 
@@ -50,6 +52,44 @@
             }
 
             return controller
+        }
+    }
+
+    // The wrapper is evaluated synchronously by a snapshot matcher on the main actor.
+    @MainActor
+    func snapshotableExpression<T: SwiftUI.View>(
+        from expression: Nimble.Expression<T>,
+        size: SnapshotSize
+    ) -> Nimble.Expression<Snapshotable> {
+        expression.cast { view in
+            view?.snapshotable(size: size)
+        }
+    }
+
+    public func haveValidSnapshot<T: SwiftUI.View>(named name: String? = nil,
+                                                   size: SnapshotSize = .intrinsic,
+                                                   identifier: String? = nil,
+                                                   usesDrawRect: Bool = false,
+                                                   pixelTolerance: CGFloat? = nil,
+                                                   tolerance: CGFloat? = nil,
+                                                   shouldIgnoreScale: Bool = false) -> Nimble.Matcher<T> {
+        mainActorMatcher { expression in
+            try haveValidSnapshot(named: name, identifier: identifier, usesDrawRect: usesDrawRect,
+                                  pixelTolerance: pixelTolerance, tolerance: tolerance,
+                                  shouldIgnoreScale: shouldIgnoreScale)
+                .satisfies(snapshotableExpression(from: expression, size: size))
+        }
+    }
+
+    public func recordSnapshot<T: SwiftUI.View>(named name: String? = nil,
+                                                size: SnapshotSize = .intrinsic,
+                                                identifier: String? = nil,
+                                                usesDrawRect: Bool = false,
+                                                shouldIgnoreScale: Bool = false) -> Nimble.Matcher<T> {
+        mainActorMatcher { expression in
+            try recordSnapshot(named: name, identifier: identifier, usesDrawRect: usesDrawRect,
+                               shouldIgnoreScale: shouldIgnoreScale)
+                .satisfies(snapshotableExpression(from: expression, size: size))
         }
     }
 #endif

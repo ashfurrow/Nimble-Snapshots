@@ -60,6 +60,7 @@ import Nimble
 import Nimble_Snapshots
 import UIKit
 
+@MainActor
 class MySpec: QuickSpec {
     override class func spec() {
         describe("in some context") {
@@ -83,6 +84,15 @@ We also have a prettier syntax for custom-named snapshots:
 
 ```swift
 expect(view) == snapshot("some custom name")
+```
+
+Use an async expectation when the view depends on async setup. With Nimble 14,
+a `@Sendable` expectation closure can await a main-actor view factory from
+an isolated test:
+
+```swift
+await expect { @Sendable in await makeView() }
+    .to(haveValidSnapshot(named: "loaded view"))
 ```
 
 To record snapshots, just replace `haveValidSnapshot()` with `recordSnapshot()`
@@ -170,10 +180,10 @@ By default, the size will be set on the view using the frame property. To change
 you can use the `ResizeMode` enum:
 
 ```swift
-public enum ResizeMode {
+public enum ResizeMode: Sendable {
   case frame
   case constrains
-  case block(resizeBlock: (UIView, CGSize) -> Void)
+  case block(resizeBlock: @MainActor @Sendable (UIView, CGSize) -> Void)
   case custom(viewResizer: ViewResizer)
 }
 ```

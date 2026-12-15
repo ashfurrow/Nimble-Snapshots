@@ -7,9 +7,8 @@ import UIKit
 
 @MainActor
 final class DynamicSizeTests: QuickSpec {
-    override class func spec() {
+    override static func spec() {
         describe("in some context") {
-            var view: UIView!
             let sizes = ["SmallSize": CGSize(width: 44, height: 44),
                          "MediumSize": CGSize(width: 88, height: 88),
                          "LargeSize": CGSize(width: 132, height: 132)]
@@ -20,76 +19,90 @@ final class DynamicSizeTests: QuickSpec {
             }
 
             context("using only frame") {
-                var view: UIView!
-
-                beforeEach {
-                    view = UIView(frame: CGRect(x: 0, y: 0, width: 500, height: 500))
+                @MainActor
+                func makeView() -> UIView {
+                    let view = UIView(frame: CGRect(x: 0, y: 0, width: 500, height: 500))
                     view.backgroundColor = .blue
+                    return view
                 }
 
                 it("has a valid snapshot to all sizes") {
+                    let view = makeView()
                     expect(view).to(haveValidDynamicSizeSnapshot(sizes: sizes))
 //                    expect(view).to(recordDynamicSizeSnapshot(sizes: sizes))
                 }
 
                 it("has a valid snapshot to all sizes with identifier") {
+                    let view = makeView()
                     // expect(view).to(recordDynamicSizeSnapshot(identifier: "bootstrap", sizes: sizes))
                     expect(view).to(haveValidDynamicSizeSnapshot(identifier: "bootstrap", sizes: sizes))
                 }
 
                 it("has a valid snapshot to all sizes (using == operator)") {
+                    let view = makeView()
                     expect(view) == snapshot(sizes: sizes)
 //                    expect(view) == recordSnapshot(sizes: sizes)
                 }
             }
 
             context("using new constrains") {
-                beforeEach {
-                    view = UIView()
+                @MainActor
+                func makeView() -> UIView {
+                    let view = UIView()
                     view.backgroundColor = .blue
                     view.autoresizingMask = []
                     view.translatesAutoresizingMaskIntoConstraints = false
+                    return view
                 }
 
                 it("has a valid snapshot to all sizes") {
+                    let view = makeView()
                     expect(view).to(haveValidDynamicSizeSnapshot(sizes: sizes, resizeMode: .constrains))
 //                    expect(view).to(recordDynamicSizeSnapshot(sizes: sizes, resizeMode: .constrains))
                 }
 
                 it("has a valid snapshot to all sizes (using == operator)") {
+                    let view = makeView()
                     expect(view) == snapshot(sizes: sizes, resizeMode: .constrains)
 //                    expect(view) == recordSnapshot(sizes: sizes, resizeMode: .constrains)
                 }
             }
 
             context("using constrains from view") {
-                beforeEach {
-                    view = UIView()
+                @MainActor
+                func makeView() -> UIView {
+                    let view = UIView()
                     view.backgroundColor = .blue
                     view.autoresizingMask = []
                     view.translatesAutoresizingMaskIntoConstraints = false
                     view.widthAnchor.constraint(equalToConstant: 10).isActive = true
                     view.heightAnchor.constraint(equalToConstant: 10).isActive = true
+                    return view
                 }
 
                 it("has a valid snapshot to all sizes") {
+                    let view = makeView()
                     expect(view).to(haveValidDynamicSizeSnapshot(sizes: sizes, resizeMode: .constrains))
 //                    expect(view).to(recordDynamicSizeSnapshot(sizes: sizes, resizeMode: .constrains))
                 }
 
                 it("has a valid snapshot to all sizes (using == operator)") {
+                    let view = makeView()
                     expect(view) == snapshot(sizes: sizes, resizeMode: .constrains)
 //                    expect(view) == recordSnapshot(sizes: sizes, resizeMode: .constrains)
                 }
             }
 
             context("using block") {
-                beforeEach {
-                    view = UIView(frame: CGRect(x: 0, y: 0, width: 500, height: 500))
+                @MainActor
+                func makeView() -> UIView {
+                    let view = UIView(frame: CGRect(x: 0, y: 0, width: 500, height: 500))
                     view.backgroundColor = .blue
+                    return view
                 }
 
                 it("has a valid snapshot to all sizes") {
+                    let view = makeView()
                     expect(view).to(haveValidDynamicSizeSnapshot(sizes: sizes,
                                                                  resizeMode: .block { view, size in
                                                                      view.frame = CGRect(origin: .zero, size: size)
@@ -103,6 +116,7 @@ final class DynamicSizeTests: QuickSpec {
                 }
 
                 it("has a valid snapshot to all sizes (using == operator)") {
+                    let view = makeView()
                     expect(view) == snapshot(sizes: sizes, resizeMode: .block { view, size in
                         view.frame = CGRect(origin: .zero, size: size)
                         view.layoutIfNeeded()
@@ -115,12 +129,15 @@ final class DynamicSizeTests: QuickSpec {
             }
 
             context("using custom resizer") {
-                beforeEach {
-                    view = UIView(frame: CGRect(x: 0, y: 0, width: 500, height: 500))
+                @MainActor
+                func makeView() -> UIView {
+                    let view = UIView(frame: CGRect(x: 0, y: 0, width: 500, height: 500))
                     view.backgroundColor = .blue
+                    return view
                 }
 
                 it("has a valid snapshot to all sizes") {
+                    let view = makeView()
                     let resizer = CustomResizer()
                     expect(view).to(haveValidDynamicSizeSnapshot(sizes: sizes,
                                                                  resizeMode: .custom(viewResizer: resizer)))
@@ -130,6 +147,7 @@ final class DynamicSizeTests: QuickSpec {
                 }
 
                 it("has a valid snapshot to all sizes (using == operator)") {
+                    let view = makeView()
                     let resizer = CustomResizer()
                     expect(view) == snapshot(sizes: sizes, resizeMode: .custom(viewResizer: resizer))
                     expect(resizer.used) == 3

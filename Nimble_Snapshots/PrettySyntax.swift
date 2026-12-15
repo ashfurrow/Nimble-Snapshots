@@ -2,7 +2,7 @@ import Nimble
 
 // MARK: - Nicer syntax using == operator
 
-public struct Snapshot {
+public struct Snapshot: Sendable {
     let name: String?
     let identifier: String?
     let record: Bool
@@ -21,7 +21,8 @@ public func recordSnapshot(_ name: String? = nil,
     Snapshot(name: name, identifier: identifier, record: true, usesDrawRect: usesDrawRect)
 }
 
-public func == (lhs: Nimble.SyncExpectation<Snapshotable>, rhs: Snapshot) {
+@MainActor
+public func == <T: Snapshotable>(lhs: Nimble.SyncExpectation<T>, rhs: Snapshot) {
     if rhs.record {
         lhs.to(recordSnapshot(named: rhs.name, identifier: rhs.identifier, usesDrawRect: rhs.usesDrawRect))
     } else {
@@ -29,22 +30,41 @@ public func == (lhs: Nimble.SyncExpectation<Snapshotable>, rhs: Snapshot) {
     }
 }
 
-public func == (lhs: Nimble.AsyncExpectation<Snapshotable>, rhs: Snapshot) async {
-    if rhs.record {
-        await lhs.to(recordSnapshot(named: rhs.name, identifier: rhs.identifier, usesDrawRect: rhs.usesDrawRect))
-    } else {
-        await lhs.to(haveValidSnapshot(named: rhs.name, identifier: rhs.identifier, usesDrawRect: rhs.usesDrawRect))
+public func == <T: Snapshotable>(lhs: Nimble.AsyncExpectation<T>, rhs: Snapshot) async {
+    await evaluateOnMainActor(lhs) { $0 == rhs }
+}
+
+func evaluateOnMainActor<T: Snapshotable>(
+    _ expectation: Nimble.AsyncExpectation<T>,
+    perform: @MainActor @Sendable (Nimble.SyncExpectation<T>) -> Void
+) async {
+    let result: Result<T?, Error>
+    do {
+        result = .success(try await expectation.expression.evaluate())
+    } catch {
+        result = .failure(error)
+    }
+    let location = expectation.location
+    let isClosure = expectation.expression.isClosure
+    await MainActor.run {
+        let syncExpectation = SyncExpectation(expression: Expression(
+            memoizedExpression: { _ in try result.get() },
+            location: location,
+            withoutCaching: false,
+            isClosure: isClosure
+        ))
+        perform(syncExpectation)
     }
 }
 
 // MARK: - Nicer syntax using emoji
 
-// swiftlint:disable:next identifier_name
-public func 📷(_ file: FileString = #file, line: UInt = #line, snapshottable: Snapshotable) {
+@MainActor
+public func 📷(_ file: FileString = #filePath, line: UInt = #line, snapshottable: Snapshotable) {
     expect(file: file, line: line, snapshottable).to(recordSnapshot())
 }
 
-// swiftlint:disable:next identifier_name
-public func 📷(_ name: String, file: FileString = #file, line: UInt = #line, snapshottable: Snapshotable) {
+@MainActor
+public func 📷(_ name: String, file: FileString = #filePath, line: UInt = #line, snapshottable: Snapshotable) {
     expect(file: file, line: line, snapshottable).to(recordSnapshot(named: name))
 }

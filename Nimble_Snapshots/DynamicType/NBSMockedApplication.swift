@@ -1,43 +1,93 @@
 import Foundation
 import UIKit
 
+// UIKit may invoke the replacement methods off-main. The lock protects every access to the stack.
+private final class MockedContentSizeCategories: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [(id: UUID, category: UIContentSizeCategory)] = []
+
+    var current: UIContentSizeCategory? {
+        lock.lock()
+        defer { lock.unlock() }
+        return entries.last?.category
+    }
+
+    func set(_ category: UIContentSizeCategory, for id: UUID) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let wasEmpty = entries.isEmpty
+        entries.removeAll { $0.id == id }
+        entries.append((id, category))
+        return wasEmpty
+    }
+
+    func remove(_ id: UUID) -> (removed: Bool, isEmpty: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        let countBefore = entries.count
+        entries.removeAll { $0.id == id }
+        return (entries.count != countBefore, entries.isEmpty)
+    }
+}
+
+@MainActor
 public class NBSMockedApplication {
-    private var isSwizzled: Bool = false
+    nonisolated fileprivate static let categories = MockedContentSizeCategories()
+
+    private let id = UUID()
+    private var isSwizzled = false
 
     public init() {}
 
     deinit {
-        stopMockingPreferredContentSizeCategory()
+        guard isSwizzled else {
+            return
+        }
+        let id = id
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                NBSMockedApplication.releaseSwizzle(for: id)
+            }
+        } else {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    NBSMockedApplication.releaseSwizzle(for: id)
+                }
+            }
+        }
     }
 
-    // swiftlint:disable line_length
-    /** On iOS 9, UIFont.preferredFont(forTextStyle:) uses UIApplication.shared.preferredContentSizeCategory
-     to get the content size category. However, this changed on iOS 10. While I haven't found what UIFont uses to get
-     the current category, swizzling preferredFontForTextStyle: to use UIFont.preferredFont(forTextStyle:compatibleWith:)
-     (only available on iOS >= 10), passing an UITraitCollection with the desired contentSizeCategory.
-     */
-    // swiftlint:enable line_length
     public func mockPreferredContentSizeCategory(_ category: UIContentSizeCategory) {
-        UIApplication.shared.nbs_preferredContentSizeCategory = category
-
-        if !isSwizzled {
-            UIApplication.nbs_swizzle()
-            UIFont.nbs_swizzle()
-            UITraitCollection.nbs_swizzle()
-            isSwizzled = true
+        if Self.categories.set(category, for: id) {
+            Self.toggleSwizzling()
         }
+        isSwizzled = true
+
         NotificationCenter.default.post(name: UIContentSizeCategory.didChangeNotification,
                                         object: UIApplication.shared,
                                         userInfo: [UIContentSizeCategory.newValueUserInfoKey: category])
     }
 
     public func stopMockingPreferredContentSizeCategory() {
-        if isSwizzled {
-            UIApplication.nbs_swizzle()
-            UIFont.nbs_swizzle()
-            UITraitCollection.nbs_swizzle()
-            isSwizzled = false
+        guard isSwizzled else {
+            return
         }
+        isSwizzled = false
+        NBSMockedApplication.releaseSwizzle(for: id)
+    }
+
+    private static func releaseSwizzle(for id: UUID) {
+        let result = Self.categories.remove(id)
+        if result.removed, result.isEmpty {
+            Self.toggleSwizzling()
+        }
+    }
+
+    // Install on the first active mock and restore UIKit's methods when the last one stops.
+    private static func toggleSwizzling() {
+        UIApplication.nbs_swizzle()
+        UIFont.nbs_swizzle()
+        UITraitCollection.nbs_swizzle()
     }
 }
 
@@ -58,33 +108,17 @@ extension UIFont {
     }
 
     @objc
-    static func nbs_preferredFont(for style: UIFont.TextStyle) -> UIFont? {
-        let category = UIApplication.shared.preferredContentSizeCategory
-
-        if #available(iOS 10.0, tvOS 10.0, *) {
-            let categoryTrait = UITraitCollection(preferredContentSizeCategory: category)
-            return UIFont.preferredFont(forTextStyle: style, compatibleWith: categoryTrait)
+    private static func nbs_preferredFont(for style: UIFont.TextStyle) -> UIFont {
+        let traits = NBSMockedApplication.categories.current.map {
+            UITraitCollection(preferredContentSizeCategory: $0)
         }
-        return UIFont.preferredFont(forTextStyle: style)
+        return UIFont.preferredFont(forTextStyle: style, compatibleWith: traits)
     }
 }
 
 extension UIApplication {
-    enum AssociatedKeys {
-        static var contentSizeCategory: UInt8 = 0
-    }
-
-    @objc var nbs_preferredContentSizeCategory: UIContentSizeCategory? {
-        get {
-            objc_getAssociatedObject(self,
-                                     &AssociatedKeys.contentSizeCategory) as? UIContentSizeCategory
-        }
-        set {
-            objc_setAssociatedObject(self,
-                                     &AssociatedKeys.contentSizeCategory,
-                                     newValue,
-                                     .OBJC_ASSOCIATION_COPY_NONATOMIC)
-        }
+    @objc nonisolated private var nbs_preferredContentSizeCategory: UIContentSizeCategory {
+        NBSMockedApplication.categories.current ?? .unspecified
     }
 
     static func nbs_swizzle() {
@@ -101,8 +135,8 @@ extension UIApplication {
 
 extension UITraitCollection {
     @objc
-    func nbs_preferredContentSizeCategory() -> UIContentSizeCategory {
-        UIApplication.shared.preferredContentSizeCategory
+    private func nbs_preferredContentSizeCategory() -> UIContentSizeCategory {
+        NBSMockedApplication.categories.current ?? .unspecified
     }
 
     @objc
@@ -117,7 +151,7 @@ extension UITraitCollection {
             return
         }
 
-        let replacedSelector = #selector(getter: UIApplication.nbs_preferredContentSizeCategory)
+        let replacedSelector = #selector(nbs_preferredContentSizeCategory)
 
         let originalMethod = class_getInstanceMethod(self, selector)
         let extendedMethod = class_getInstanceMethod(self, replacedSelector)

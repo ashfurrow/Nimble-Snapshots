@@ -10,28 +10,12 @@ public func allContentSizeCategories() -> [UIContentSizeCategory] {
         .large, .extraLarge, .extraExtraLarge,
         .extraExtraExtraLarge, .accessibilityMedium,
         .accessibilityLarge, .accessibilityExtraLarge,
-        .accessibilityExtraExtraLarge, .accessibilityExtraExtraExtraLarge,
+        .accessibilityExtraExtraLarge, .accessibilityExtraExtraExtraLarge
     ]
 }
 
 func shortCategoryName(_ category: UIContentSizeCategory) -> String {
     category.rawValue.replacingOccurrences(of: "UICTContentSizeCategory", with: "")
-}
-
-func combinePredicates<T>(_ predicates: [Nimble.Matcher<T>],
-                          deferred: (() -> Void)? = nil) -> Nimble.Matcher<T> {
-    Matcher { actualExpression in
-        defer {
-            deferred?()
-        }
-
-        let result = MatcherResult(status: .fail, message: .fail(""))
-        return try predicates.reduce(result) { _, matcher -> MatcherResult in
-            let result = try matcher.satisfies(actualExpression)
-            return MatcherResult(status: MatcherStatus(bool: result.status == .matches),
-                                 message: result.message)
-        }
-    }
 }
 
 public func haveValidDynamicTypeSnapshot<T: Snapshotable>(named name: String? = nil,
@@ -41,48 +25,29 @@ public func haveValidDynamicTypeSnapshot<T: Snapshotable>(named name: String? = 
                                                           tolerance: CGFloat? = nil,
                                                           sizes: [UIContentSizeCategory] = allContentSizeCategories(),
                                                           isDeviceAgnostic: Bool = false) -> Nimble.Matcher<T> {
-    let mock = NBSMockedApplication()
-
-    let predicates: [Nimble.Matcher<T>] = sizes.map { category in
-        let sanitizedName = sanitizedTestName(name)
-        let categorySuffix = shortCategoryName(category)
-        let nameWithCategory = categorySuffix.isEmpty ? sanitizedName : "\(sanitizedName)_\(categorySuffix)"
-
-        return Nimble.Matcher { actualExpression in
-            mock.mockPreferredContentSizeCategory(category)
-            updateTraitCollection(on: actualExpression)
-
-            let predicate: Nimble.Matcher<T> = if isDeviceAgnostic {
-                haveValidDeviceAgnosticSnapshot(named: nameWithCategory, identifier: identifier,
-                                                usesDrawRect: usesDrawRect, pixelTolerance: pixelTolerance,
-                                                tolerance: tolerance)
-            } else {
-                haveValidSnapshot(named: nameWithCategory,
-                                  identifier: identifier,
-                                  usesDrawRect: usesDrawRect,
-                                  pixelTolerance: pixelTolerance,
-                                  tolerance: tolerance)
-            }
-
-            return try predicate.satisfies(actualExpression)
+    dynamicTypeMatcher(named: name, sizes: sizes) { categoryName in
+        if isDeviceAgnostic {
+            return haveValidDeviceAgnosticSnapshot(named: categoryName, identifier: identifier,
+                                                   usesDrawRect: usesDrawRect, pixelTolerance: pixelTolerance,
+                                                   tolerance: tolerance)
         }
-    }
-
-    return combinePredicates(predicates) {
-        mock.stopMockingPreferredContentSizeCategory()
+        return haveValidSnapshot(named: categoryName, identifier: identifier, usesDrawRect: usesDrawRect,
+                                 pixelTolerance: pixelTolerance, tolerance: tolerance)
     }
 }
 
 #if canImport(SwiftUI)
-    public func haveValidDynamicTypeSnapshot<T: SwiftUI.View>(named name: String? = nil,
-                                                              size: SnapshotSize = .intrinsic,
-                                                              identifier: String? = nil,
-                                                              usesDrawRect: Bool = false,
-                                                              pixelTolerance: CGFloat? = nil,
-                                                              tolerance: CGFloat? = nil,
-                                                              sizes: [UIContentSizeCategory] = allContentSizeCategories(),
-                                                              isDeviceAgnostic: Bool = false) -> Nimble.Matcher<T> {
-        Matcher { expression in
+    public func haveValidDynamicTypeSnapshot<T: SwiftUI.View>(
+        named name: String? = nil,
+        size: SnapshotSize = .intrinsic,
+        identifier: String? = nil,
+        usesDrawRect: Bool = false,
+        pixelTolerance: CGFloat? = nil,
+        tolerance: CGFloat? = nil,
+        sizes: [UIContentSizeCategory] = allContentSizeCategories(),
+        isDeviceAgnostic: Bool = false
+    ) -> Nimble.Matcher<T> {
+        mainActorMatcher { expression in
             try haveValidDynamicTypeSnapshot(
                 named: name,
                 identifier: identifier,
@@ -91,9 +56,7 @@ public func haveValidDynamicTypeSnapshot<T: Snapshotable>(named name: String? = 
                 tolerance: tolerance,
                 sizes: sizes,
                 isDeviceAgnostic: isDeviceAgnostic
-            ).satisfies(Expression(expression: {
-                try expression.evaluate()?.snapshotable(size: size)
-            }, location: expression.location))
+            ).satisfies(snapshotableExpression(from: expression, size: size))
         }
     }
 #endif
@@ -103,31 +66,12 @@ public func recordDynamicTypeSnapshot<T: Snapshotable>(named name: String? = nil
                                                        usesDrawRect: Bool = false,
                                                        sizes: [UIContentSizeCategory] = allContentSizeCategories(),
                                                        isDeviceAgnostic: Bool = false) -> Nimble.Matcher<T> {
-    let mock = NBSMockedApplication()
-
-    let predicates: [Nimble.Matcher<T>] = sizes.map { category in
-        let sanitizedName = sanitizedTestName(name)
-        let categorySuffix = shortCategoryName(category)
-        let nameWithCategory = categorySuffix.isEmpty ? sanitizedName : "\(sanitizedName)_\(categorySuffix)"
-
-        return Nimble.Matcher { actualExpression in
-            mock.mockPreferredContentSizeCategory(category)
-            updateTraitCollection(on: actualExpression)
-
-            let predicate: Nimble.Matcher<T> = if isDeviceAgnostic {
-                recordDeviceAgnosticSnapshot(named: nameWithCategory,
-                                             identifier: identifier,
-                                             usesDrawRect: usesDrawRect)
-            } else {
-                recordSnapshot(named: nameWithCategory, identifier: identifier, usesDrawRect: usesDrawRect)
-            }
-
-            return try predicate.satisfies(actualExpression)
+    dynamicTypeMatcher(named: name, sizes: sizes) { categoryName in
+        if isDeviceAgnostic {
+            return recordDeviceAgnosticSnapshot(named: categoryName, identifier: identifier,
+                                                usesDrawRect: usesDrawRect)
         }
-    }
-
-    return combinePredicates(predicates) {
-        mock.stopMockingPreferredContentSizeCategory()
+        return recordSnapshot(named: categoryName, identifier: identifier, usesDrawRect: usesDrawRect)
     }
 }
 
@@ -138,26 +82,59 @@ public func recordDynamicTypeSnapshot<T: Snapshotable>(named name: String? = nil
                                                            usesDrawRect: Bool = false,
                                                            sizes: [UIContentSizeCategory] = allContentSizeCategories(),
                                                            isDeviceAgnostic: Bool = false) -> Nimble.Matcher<T> {
-        Matcher { expression in
+        mainActorMatcher { expression in
             try recordDynamicTypeSnapshot(
                 named: name,
                 identifier: identifier,
                 usesDrawRect: usesDrawRect,
                 sizes: sizes,
                 isDeviceAgnostic: isDeviceAgnostic
-            ).satisfies(Expression(expression: {
-                try expression.evaluate()?.snapshotable(size: size)
-            }, location: expression.location))
+            ).satisfies(snapshotableExpression(from: expression, size: size))
         }
     }
 #endif
 
-private func updateTraitCollection(on expression: Nimble.Expression<some Snapshotable>) {
-    // swiftlint:disable:next force_try force_unwrapping
-    let instance = try! expression.evaluate()!
-    updateTraitCollection(on: instance)
+private func dynamicTypeMatcher<T: Snapshotable>(
+    named name: String?,
+    sizes: [UIContentSizeCategory],
+    makeMatcher: @escaping @MainActor @Sendable (String) -> Nimble.Matcher<T>
+) -> Nimble.Matcher<T> {
+    mainActorMatcher { expression in
+        guard !sizes.isEmpty else {
+            return MatcherResult(status: .fail, message: .fail("expected at least one Dynamic Type size"))
+        }
+        let snapshotName = sanitizedTestName(name)
+        let mock = NBSMockedApplication()
+        defer { mock.stopMockingPreferredContentSizeCategory() }
+
+        var failure: MatcherResult?
+        var lastMatchMessage = ExpectationMessage.fail("")
+        for category in sizes {
+            let suffix = shortCategoryName(category)
+            let nameWithCategory = suffix.isEmpty ? snapshotName : "\(snapshotName)_\(suffix)"
+            mock.mockPreferredContentSizeCategory(category)
+            guard let instance = try expression.evaluate() else {
+                return MatcherResult(status: .fail, message: .fail("expected a Snapshotable instance, got nil"))
+            }
+            updateTraitCollection(on: instance)
+
+            let evaluatedExpression = Expression(
+                memoizedExpression: { _ in instance },
+                location: expression.location,
+                withoutCaching: false,
+                isClosure: expression.isClosure
+            )
+            let result = try makeMatcher(nameWithCategory).satisfies(evaluatedExpression)
+            lastMatchMessage = result.message
+            if result.status != .matches, failure == nil {
+                failure = result
+            }
+        }
+        return failure ?? MatcherResult(status: .matches, message: lastMatchMessage)
+    }
 }
 
+@MainActor
 private func updateTraitCollection(on element: Snapshotable) {
     guard let environment = element as? UITraitEnvironment else {
         return

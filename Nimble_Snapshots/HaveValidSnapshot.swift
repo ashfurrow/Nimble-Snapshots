@@ -5,15 +5,14 @@
 #endif
 
 import Foundation
-import Nimble
+// Nimble 14 expressions and results are handed off synchronously by mainActorMatcher.
+@preconcurrency import Nimble
 import QuartzCore
 import UIKit
-#if canImport(SwiftUI)
-    import SwiftUI
-#endif
 
+@MainActor
 @objc
-public protocol Snapshotable {
+public protocol Snapshotable: Sendable {
     var snapshotObject: UIView? { get }
 }
 
@@ -31,6 +30,7 @@ extension UIView: Snapshotable {
     }
 }
 
+@MainActor
 @objc
 public class FBSnapshotTest: NSObject {
     var referenceImagesDirectory: String?
@@ -44,7 +44,7 @@ public class FBSnapshotTest: NSObject {
     }
 
     // swiftlint:disable:next function_parameter_count
-    class func compareSnapshot(_ instance: Snapshotable,
+    class func compareSnapshot(_ snapshotObject: UIView,
                                isDeviceAgnostic: Bool = false,
                                usesDrawRect: Bool = false,
                                snapshot: String,
@@ -68,109 +68,12 @@ public class FBSnapshotTest: NSObject {
         snapshotController.recordMode = record
         snapshotController.referenceImagesDirectory = referenceDirectory
         snapshotController.imageDiffDirectory = defaultImageDiffDirectory
-        snapshotController.usesDrawViewHierarchyInRect = usesDrawRect
-
-        let reason = "Missing value for referenceImagesDirectory - " +
-            "Call FBSnapshotTest.setReferenceImagesDirectory(FB_REFERENCE_IMAGE_DIR)"
-        assert(snapshotController.referenceImagesDirectory != nil, reason)
-
-        guard let snapshotObject = instance.snapshotObject else {
-            fatalError("Failed unwrapping Snapshot Object")
-        }
-
+        // Keep layer rendering for compatibility with existing drawRect reference images.
+        snapshotController.usesDrawViewHierarchyInRect = false
         if usesDrawRect {
-            return performDeterministicSnapshot(
-                instance: instance,
-                snapshotController: snapshotController,
-                snapshot: snapshot,
-                identifier: identifier,
-                perPixelTolerance: perPixelTolerance,
-                tolerance: tolerance
-            )
-        } else {
-            return performStandardSnapshot(
-                snapshotObject: snapshotObject,
-                snapshotController: snapshotController,
-                snapshot: snapshot,
-                identifier: identifier,
-                perPixelTolerance: perPixelTolerance,
-                tolerance: tolerance
-            )
-        }
-    }
-
-    // Helper method for deterministic snapshots
-    // swiftlint:disable:next function_parameter_count
-    private class func performDeterministicSnapshot(
-        instance: Snapshotable,
-        snapshotController: FBSnapshotTestController,
-        snapshot: String,
-        identifier: String?,
-        perPixelTolerance: CGFloat,
-        tolerance: CGFloat
-    ) -> Bool {
-        var result = false
-        let semaphore = DispatchSemaphore(value: 0)
-
-        DeterministicDrawingHelper.normalizeForSnapshot(instance) { normalizedInstance in
-            guard let normalizedSnapshotObject = normalizedInstance.snapshotObject else {
-                result = false
-                semaphore.signal()
-                return
-            }
-
-            // Force renderInContext for deterministic snapshots to ensure consistency
-            let originalUsesDrawViewHierarchyInRect = snapshotController.usesDrawViewHierarchyInRect
-            snapshotController.usesDrawViewHierarchyInRect = false
-
-            result = performStandardSnapshot(
-                snapshotObject: normalizedSnapshotObject,
-                snapshotController: snapshotController,
-                snapshot: snapshot,
-                identifier: identifier,
-                perPixelTolerance: perPixelTolerance,
-                tolerance: tolerance
-            )
-
-            snapshotController.usesDrawViewHierarchyInRect = originalUsesDrawViewHierarchyInRect
-            semaphore.signal()
+            DeterministicDrawingHelper.normalizeForSnapshot(snapshotObject)
         }
 
-        // Wait with timeout to prevent infinite hanging
-        let timeout = DispatchTime.now() + .seconds(2)
-        if semaphore.wait(timeout: timeout) == .timedOut {
-            guard let fallbackSnapshotObject = instance.snapshotObject else {
-                return false
-            }
-            // Use renderInContext for fallback
-            let originalUsesDrawViewHierarchyInRect = snapshotController.usesDrawViewHierarchyInRect
-            snapshotController.usesDrawViewHierarchyInRect = false
-
-            let fallbackResult = performStandardSnapshot(
-                snapshotObject: fallbackSnapshotObject,
-                snapshotController: snapshotController,
-                snapshot: snapshot,
-                identifier: identifier,
-                perPixelTolerance: perPixelTolerance,
-                tolerance: tolerance
-            )
-
-            snapshotController.usesDrawViewHierarchyInRect = originalUsesDrawViewHierarchyInRect
-            return fallbackResult
-        }
-        return result
-    }
-
-    // Helper method for standard snapshots
-    // swiftlint:disable:next function_parameter_count
-    private class func performStandardSnapshot(
-        snapshotObject: UIView,
-        snapshotController: FBSnapshotTestController,
-        snapshot: String,
-        identifier: String?,
-        perPixelTolerance: CGFloat,
-        tolerance: CGFloat
-    ) -> Bool {
         do {
             try snapshotController.compareSnapshot(ofViewOrLayer: snapshotObject,
                                                    selector: Selector(snapshot),
@@ -206,24 +109,29 @@ public class FBSnapshotTest: NSObject {
 }
 
 /// Note that these must be lower case.
-private var testFolderSuffixes = ["tests", "specs"]
+@MainActor private var testFolderSuffixes = ["tests", "specs"]
 
+@MainActor
 public func setNimbleTestFolder(_ testFolder: String) {
     testFolderSuffixes = [testFolder.lowercased()]
 }
 
+@MainActor
 public func setNimbleTolerance(_ tolerance: CGFloat) {
     FBSnapshotTest.sharedInstance.tolerance = tolerance
 }
 
+@MainActor
 public func setNimblePixelTolerance(_ pixelTolerance: CGFloat) {
     FBSnapshotTest.sharedInstance.pixelTolerance = pixelTolerance
 }
 
+@MainActor
 public func recordAllSnapshots() {
     switchChecksWithRecords = true
 }
 
+@MainActor
 func getDefaultReferenceDirectory(_ sourceFileName: FileString) -> String {
     if let globalReference = FBSnapshotTest.sharedInstance.referenceImagesDirectory {
         return globalReference
@@ -276,11 +184,11 @@ private func parseFilename(filename: String) -> String {
 }
 
 func sanitizedTestName(_ name: String?) -> String {
-    guard let testName = currentTestName() else {
+    guard let testName = name ?? CurrentTestCaseTracker.shared.currentTestName else {
         fatalError("Test matchers must be called from inside a test block")
     }
 
-    var filename = name ?? testName
+    var filename = testName
     filename = filename.replacingOccurrences(of: "root example group, ", with: "")
     let characterSet = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
     let components = filename.components(separatedBy: characterSet.inverted)
@@ -289,14 +197,17 @@ func sanitizedTestName(_ name: String?) -> String {
     return filtered.joined(separator: "_")
 }
 
+@MainActor
 func getPixelTolerance() -> CGFloat {
     FBSnapshotTest.sharedInstance.pixelTolerance
 }
 
+@MainActor
 func getTolerance() -> CGFloat {
     FBSnapshotTest.sharedInstance.tolerance
 }
 
+@MainActor
 private func performSnapshotTest(_ name: String?,
                                  identifier: String? = nil,
                                  isDeviceAgnostic: Bool = false,
@@ -304,9 +215,10 @@ private func performSnapshotTest(_ name: String?,
                                  actualExpression: Nimble.Expression<some Snapshotable>,
                                  pixelTolerance: CGFloat? = nil,
                                  tolerance: CGFloat?,
-                                 shouldIgnoreScale: Bool) -> MatcherResult {
-    // swiftlint:disable:next force_try force_unwrapping
-    let instance = try! actualExpression.evaluate()!
+                                 shouldIgnoreScale: Bool) throws -> MatcherResult {
+    guard let instance = try actualExpression.evaluate(), let view = instance.snapshotObject else {
+        return MatcherResult(status: .fail, message: .fail("expected a Snapshotable instance with a view"))
+    }
     let testFileLocation = actualExpression.location.filePath
     let referenceImageDirectory = getDefaultReferenceDirectory(testFileLocation)
     let snapshotName = sanitizedTestName(name)
@@ -314,7 +226,7 @@ private func performSnapshotTest(_ name: String?,
     let pixelTolerance = pixelTolerance ?? getPixelTolerance()
     let filename = "\(actualExpression.location.filePath)"
 
-    let result = FBSnapshotTest.compareSnapshot(instance, isDeviceAgnostic: isDeviceAgnostic,
+    let result = FBSnapshotTest.compareSnapshot(view, isDeviceAgnostic: isDeviceAgnostic,
                                                 usesDrawRect: usesDrawRect,
                                                 snapshot: snapshotName, record: false,
                                                 referenceDirectory: referenceImageDirectory, tolerance: tolerance,
@@ -326,14 +238,16 @@ private func performSnapshotTest(_ name: String?,
                          message: .fail("expected a matching snapshot in \(snapshotName)"))
 }
 
+@MainActor
 private func recordSnapshot(_ name: String?,
                             identifier: String? = nil,
                             isDeviceAgnostic: Bool = false,
                             usesDrawRect: Bool = false,
                             actualExpression: Nimble.Expression<some Snapshotable>,
-                            shouldIgnoreScale: Bool) -> MatcherResult {
-    // swiftlint:disable:next force_try force_unwrapping
-    let instance = try! actualExpression.evaluate()!
+                            shouldIgnoreScale: Bool) throws -> MatcherResult {
+    guard let instance = try actualExpression.evaluate(), let view = instance.snapshotObject else {
+        return MatcherResult(status: .fail, message: .fail("expected a Snapshotable instance with a view"))
+    }
     let testFileLocation = actualExpression.location.filePath
     let referenceImageDirectory = getDefaultReferenceDirectory(testFileLocation)
     let snapshotName = sanitizedTestName(name)
@@ -342,7 +256,7 @@ private func recordSnapshot(_ name: String?,
     let filename = "\(actualExpression.location.filePath)"
     var message = ""
 
-    if FBSnapshotTest.compareSnapshot(instance,
+    if FBSnapshotTest.compareSnapshot(view,
                                       isDeviceAgnostic: isDeviceAgnostic,
                                       usesDrawRect: usesDrawRect,
                                       snapshot: snapshotName,
@@ -365,11 +279,21 @@ private func recordSnapshot(_ name: String?,
                          message: .fail(message))
 }
 
-private func currentTestName() -> String? {
-    CurrentTestCaseTracker.shared.currentTestCase?.sanitizedName
-}
+@MainActor var switchChecksWithRecords = false
 
-var switchChecksWithRecords = false
+// Each Nimble invocation owns its expression until the synchronous evaluation returns.
+func mainActorMatcher<T>(
+    _ body: @escaping @MainActor @Sendable (Nimble.Expression<T>) throws -> MatcherResult
+) -> Nimble.Matcher<T> {
+    Matcher { expression in
+        if Thread.isMainThread {
+            return try MainActor.assumeIsolated { try body(expression) }
+        }
+        return try DispatchQueue.main.sync {
+            try MainActor.assumeIsolated { try body(expression) }
+        }
+    }
+}
 
 public func haveValidSnapshot<T: Snapshotable>(named name: String? = nil,
                                                identifier: String? = nil,
@@ -377,47 +301,9 @@ public func haveValidSnapshot<T: Snapshotable>(named name: String? = nil,
                                                pixelTolerance: CGFloat? = nil,
                                                tolerance: CGFloat? = nil,
                                                shouldIgnoreScale: Bool = false) -> Nimble.Matcher<T> {
-    Matcher { actualExpression in
-        if switchChecksWithRecords {
-            return recordSnapshot(name,
-                                  identifier: identifier,
-                                  usesDrawRect: usesDrawRect,
-                                  actualExpression: actualExpression,
-                                  shouldIgnoreScale: shouldIgnoreScale)
-        }
-
-        return performSnapshotTest(name,
-                                   identifier: identifier,
-                                   usesDrawRect: usesDrawRect,
-                                   actualExpression: actualExpression,
-                                   pixelTolerance: pixelTolerance,
-                                   tolerance: tolerance,
-                                   shouldIgnoreScale: shouldIgnoreScale)
-    }
+    checkingSnapshot(name, identifier: identifier, isDeviceAgnostic: false, usesDrawRect: usesDrawRect,
+                     pixelTolerance: pixelTolerance, tolerance: tolerance, shouldIgnoreScale: shouldIgnoreScale)
 }
-
-#if canImport(SwiftUI)
-    public func haveValidSnapshot<T: SwiftUI.View>(named name: String? = nil,
-                                                   size: SnapshotSize = .intrinsic,
-                                                   identifier: String? = nil,
-                                                   usesDrawRect: Bool = false,
-                                                   pixelTolerance: CGFloat? = nil,
-                                                   tolerance: CGFloat? = nil,
-                                                   shouldIgnoreScale: Bool = false) -> Nimble.Matcher<T> {
-        Matcher { expression in
-            try haveValidSnapshot(
-                named: name,
-                identifier: identifier,
-                usesDrawRect: usesDrawRect,
-                pixelTolerance: pixelTolerance,
-                tolerance: tolerance,
-                shouldIgnoreScale: shouldIgnoreScale
-            ).satisfies(Expression(expression: {
-                try expression.evaluate()?.snapshotable(size: size)
-            }, location: expression.location))
-        }
-    }
-#endif
 
 public func haveValidDeviceAgnosticSnapshot<T: Snapshotable>(named name: String? = nil,
                                                              identifier: String? = nil,
@@ -425,24 +311,29 @@ public func haveValidDeviceAgnosticSnapshot<T: Snapshotable>(named name: String?
                                                              pixelTolerance: CGFloat? = nil,
                                                              tolerance: CGFloat? = nil,
                                                              shouldIgnoreScale: Bool = false) -> Nimble.Matcher<T> {
-    Matcher { actualExpression in
+    checkingSnapshot(name, identifier: identifier, isDeviceAgnostic: true, usesDrawRect: usesDrawRect,
+                     pixelTolerance: pixelTolerance, tolerance: tolerance, shouldIgnoreScale: shouldIgnoreScale)
+}
+
+// swiftlint:disable:next function_parameter_count
+private func checkingSnapshot<T: Snapshotable>(_ name: String?,
+                                               identifier: String?,
+                                               isDeviceAgnostic: Bool,
+                                               usesDrawRect: Bool,
+                                               pixelTolerance: CGFloat?,
+                                               tolerance: CGFloat?,
+                                               shouldIgnoreScale: Bool) -> Nimble.Matcher<T> {
+    mainActorMatcher { expression in
         if switchChecksWithRecords {
-            return recordSnapshot(name,
-                                  identifier: identifier,
-                                  isDeviceAgnostic: true,
-                                  usesDrawRect: usesDrawRect,
-                                  actualExpression: actualExpression,
-                                  shouldIgnoreScale: shouldIgnoreScale)
+            return try recordSnapshot(name, identifier: identifier, isDeviceAgnostic: isDeviceAgnostic,
+                                      usesDrawRect: usesDrawRect, actualExpression: expression,
+                                      shouldIgnoreScale: shouldIgnoreScale)
         }
 
-        return performSnapshotTest(name,
-                                   identifier: identifier,
-                                   isDeviceAgnostic: true,
-                                   usesDrawRect: usesDrawRect,
-                                   actualExpression: actualExpression,
-                                   pixelTolerance: pixelTolerance,
-                                   tolerance: tolerance,
-                                   shouldIgnoreScale: shouldIgnoreScale)
+        return try performSnapshotTest(name, identifier: identifier, isDeviceAgnostic: isDeviceAgnostic,
+                                       usesDrawRect: usesDrawRect, actualExpression: expression,
+                                       pixelTolerance: pixelTolerance, tolerance: tolerance,
+                                       shouldIgnoreScale: shouldIgnoreScale)
     }
 }
 
@@ -450,41 +341,18 @@ public func recordSnapshot<T: Snapshotable>(named name: String? = nil,
                                             identifier: String? = nil,
                                             usesDrawRect: Bool = false,
                                             shouldIgnoreScale: Bool = false) -> Nimble.Matcher<T> {
-    Matcher { actualExpression in
-        recordSnapshot(name, identifier: identifier,
-                       usesDrawRect: usesDrawRect,
-                       actualExpression: actualExpression,
-                       shouldIgnoreScale: shouldIgnoreScale)
+    mainActorMatcher { expression in
+        try recordSnapshot(name, identifier: identifier, usesDrawRect: usesDrawRect,
+                           actualExpression: expression, shouldIgnoreScale: shouldIgnoreScale)
     }
 }
-
-#if canImport(SwiftUI)
-    public func recordSnapshot<T: SwiftUI.View>(named name: String? = nil,
-                                                size: SnapshotSize = .intrinsic,
-                                                identifier: String? = nil,
-                                                usesDrawRect: Bool = false,
-                                                shouldIgnoreScale: Bool = false) -> Nimble.Matcher<T> {
-        Matcher { expression in
-            try recordSnapshot(named: name,
-                               identifier: identifier,
-                               usesDrawRect: usesDrawRect,
-                               shouldIgnoreScale: shouldIgnoreScale)
-                .satisfies(Expression(expression: {
-                    try expression.evaluate()?.snapshotable(size: size)
-                }, location: expression.location))
-        }
-    }
-#endif
 
 public func recordDeviceAgnosticSnapshot<T: Snapshotable>(named name: String? = nil,
                                                           identifier: String? = nil,
                                                           usesDrawRect: Bool = false,
                                                           shouldIgnoreScale: Bool = false) -> Nimble.Matcher<T> {
-    Matcher { actualExpression in
-        recordSnapshot(name, identifier: identifier,
-                       isDeviceAgnostic: true,
-                       usesDrawRect: usesDrawRect,
-                       actualExpression: actualExpression,
-                       shouldIgnoreScale: shouldIgnoreScale)
+    mainActorMatcher { expression in
+        try recordSnapshot(name, identifier: identifier, isDeviceAgnostic: true, usesDrawRect: usesDrawRect,
+                           actualExpression: expression, shouldIgnoreScale: shouldIgnoreScale)
     }
 }

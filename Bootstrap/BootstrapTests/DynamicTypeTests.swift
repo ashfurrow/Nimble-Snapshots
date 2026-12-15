@@ -7,14 +7,16 @@ import UIKit
 
 @MainActor
 final class DynamicTypeTests: QuickSpec {
-    override class func spec() {
+    override static func spec() {
         describe("in some context") {
-            var view: UIView!
+            @MainActor
+            func makeView() -> UIView {
+                DynamicTypeView(frame: CGRect(x: 0, y: 0, width: 500, height: 500))
+            }
 
             beforeEach {
                 setNimbleTolerance(0)
                 setNimbleTestFolder("tests")
-                view = DynamicTypeView(frame: CGRect(x: 0, y: 0, width: 500, height: 500))
             }
 
             it("has a valid snapshot for all content size categories (iOS 10)") {
@@ -23,6 +25,7 @@ final class DynamicTypeTests: QuickSpec {
                     return
                 }
 
+                let view = makeView()
                 expect(view).to(haveValidDynamicTypeSnapshot())
 
                 let name = "something custom_\(version.majorVersion)_\(version.minorVersion)"
@@ -35,6 +38,7 @@ final class DynamicTypeTests: QuickSpec {
                     return
                 }
 
+                let view = makeView()
                 expect(view).to(haveValidDynamicTypeSnapshot(sizes: [.extraLarge]))
 
                 let name = "something custom_\(version.majorVersion)_\(version.minorVersion)"
@@ -47,6 +51,7 @@ final class DynamicTypeTests: QuickSpec {
                     return
                 }
 
+                let view = makeView()
                 expect(view) == dynamicTypeSnapshot()
             }
 
@@ -56,10 +61,12 @@ final class DynamicTypeTests: QuickSpec {
                     return
                 }
 
+                let view = makeView()
                 expect(view) == dynamicTypeSnapshot(sizes: [.extraLarge])
             }
 
             it("has a valid snapshot with model and OS in name") {
+                let view = makeView()
                 // expect(view).to(recordDynamicTypeSnapshot(isDeviceAgnostic: true))
                 expect(view).to(haveValidDynamicTypeSnapshot(isDeviceAgnostic: true))
 
@@ -70,6 +77,7 @@ final class DynamicTypeTests: QuickSpec {
             }
 
             it("has a valid snapshot with identifier") {
+                let view = makeView()
                 // expect(view).to(recordDynamicTypeSnapshot(identifier: "bootstrap"))
                 expect(view).to(haveValidDynamicTypeSnapshot(identifier: "bootstrap"))
 
