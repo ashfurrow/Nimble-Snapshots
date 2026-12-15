@@ -42,6 +42,10 @@ jobs:
             -destination "$DESTINATION" \
             build test | tee output/xcodebuild_swift6.log
 
+      - name: Install SwiftLint
+        if: always()
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install swiftlint
+
       - name: Swiftlint
         if: always()
         run: |
