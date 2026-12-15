@@ -23,11 +23,7 @@ extension XCTestCase {
     var sanitizedName: String? {
         let fullName = name
         let characterSet = CharacterSet(charactersIn: "[]+-")
-        #if swift(>=4)
-            let name = fullName.components(separatedBy: characterSet).joined()
-        #else
-            let name = (fullName ?? "").components(separatedBy: characterSet).joined()
-        #endif
+        let name = fullName.components(separatedBy: characterSet).joined()
 
         #if SWIFT_PACKAGE
             let className: AnyClass? = NSClassFromString("Quick.QuickSpec")
