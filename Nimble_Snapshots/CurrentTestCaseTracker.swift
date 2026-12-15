@@ -29,11 +29,7 @@ extension XCTestCase {
             let name = (fullName ?? "").components(separatedBy: characterSet).joined()
         #endif
 
-        #if SWIFT_PACKAGE
-            let className: AnyClass? = NSClassFromString("Quick.QuickSpec")
-        #else
-            let className: AnyClass? = NSClassFromString("QuickSpec")
-        #endif
+        let className: AnyClass? = NSClassFromString("Quick.QuickSpec")
         if let quickClass = className, isKind(of: quickClass) {
             let className = String(describing: type(of: self))
             if let range = name.range(of: className), range.lowerBound == name.startIndex {

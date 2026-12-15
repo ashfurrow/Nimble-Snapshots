@@ -1,6 +1,5 @@
 ![GitHub Actions CI](https://github.com/ashfurrow/Nimble-Snapshots/actions/workflows/build-and-test.yml/badge.svg?branch=main)
 [![SPM compatible](https://img.shields.io/badge/SPM-compatible-brightgreen)](https://swift.org/package-manager)
-[![Carthage compatible](https://img.shields.io/badge/Carthage-compatible-4BC51D.svg?style=flat)](https://github.com/Carthage/Carthage)
 [![License](https://img.shields.io/github/license/ashfurrow/Nimble-Snapshots.svg)](https://github.com/ashfurrow/Nimble-Snapshots/blob/main/LICENSE)
 =============================
 
@@ -13,22 +12,6 @@ Originally derived from [Expecta Matchers for FBSnapshotTestCase](https://github
 
 Installing
 ----------
-
-## Carthage
-
-You need to be using Carthage 0.40.0 or higher. Your `Cartfile` (or `Cartfile.private`) should look
-something like the following.
-
-```rb
-github "Quick/Nimble" "v14.0.0"
-github "uber/ios-snapshot-test-case" "main" # Temporarily pin to main due to known issues in 8.0.0
-github "ashfurrow/Nimble-Snapshots"
-```
-
-Then run:
-```
-$ carthage bootstrap --use-xcframeworks --platform iOS
-```
 
 ## Swift Package Manager
 
