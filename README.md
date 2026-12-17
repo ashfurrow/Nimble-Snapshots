@@ -127,11 +127,11 @@ Then you can use the `haveValidDynamicTypeSnapshot` and
 expect(view).to(haveValidDynamicTypeSnapshot())
 
 // You can also just test some sizes:
-expect(view).to(haveValidDynamicTypeSnapshot(sizes: [UIContentSizeCategoryExtraLarge]))
+expect(view).to(haveValidDynamicTypeSnapshot(sizes: [.extraLarge]))
 
 // If you prefer the == syntax, we got you covered too:
 expect(view) == dynamicTypeSnapshot()
-expect(view) == dynamicTypeSnapshot(sizes: [UIContentSizeCategoryExtraLarge])
+expect(view) == dynamicTypeSnapshot(sizes: [.extraLarge])
 ```
 
 Note that this will post an `UIContentSizeCategoryDidChangeNotification`,
