@@ -5,43 +5,52 @@ import UIKit
 
 @MainActor
 final class BootstrapTests: QuickSpec {
-    override class func spec() {
+    override static func spec() {
         describe("in some context") {
-            var view: UIView!
+            @MainActor
+            func makeView() -> UIView {
+                let view = UIView(frame: CGRect(origin: .zero, size: CGSize(width: 44, height: 44)))
+                view.backgroundColor = .blue
+                return view
+            }
 
             beforeEach {
                 // Set 10% tolerance to handle antialiasing issues
                 setNimbleTolerance(0.1)
                 setNimbleTestFolder("tests")
-                view = UIView(frame: CGRect(origin: .zero, size: CGSize(width: 44, height: 44)))
-                view.backgroundColor = .blue
             }
 
             it("has a valid snapshot") {
+                let view = makeView()
                 expect(view).to(haveValidSnapshot())
                 expect(view).to(haveValidSnapshot(named: "something custom"))
             }
 
             it("has a valid snapshot with a identifier") {
+                let view = makeView()
                 expect(view).to(haveValidSnapshot(identifier: "bootstrap"))
                 expect(view).to(haveValidSnapshot(named: "something custom", identifier: "bootstrap"))
             }
 
             it("has a valid pretty-syntax snapshot") {
+                let view = makeView()
                 expect(view) == snapshot("something custom")
             }
 
             it("has a valid pretty-synxtax snapshot with emoji") {
+                let view = makeView()
                 // Recorded with:
                 // 📷(view)
                 expect(view) == snapshot()
             }
 
             it("has a valid pretty-synxtax emoji without specifying a name") {
+                let view = makeView()
                 expect(view) == snapshot()
             }
 
             it("has a valid snapshot with model and OS in name and identifier") {
+                let view = makeView()
                 // expect(view).to(recordDeviceAgnosticSnapshot(identifier: "bootstrap"))
                 expect(view).to(haveValidDeviceAgnosticSnapshot(identifier: "bootstrap"))
 
@@ -52,6 +61,7 @@ final class BootstrapTests: QuickSpec {
             }
 
             it("has a valid snapshot with model and OS in name") {
+                let view = makeView()
                 // expect(view).to(recordDeviceAgnosticSnapshot())
                 expect(view).to(haveValidDeviceAgnosticSnapshot())
 
@@ -74,12 +84,14 @@ final class BootstrapTests: QuickSpec {
             }
 
             it("handles recording with recordSnapshot") {
+                let view = makeView()
                 // Recorded with:
                 // expect(view) == recordSnapshot()
                 expect(view) == snapshot()
             }
 
             it("respects tolerance") {
+                let view = makeView()
                 // Image for this test has 0.5pt column (of 44pt) that is wrong.
                 setNimbleTolerance(1)
                 expect(view) == snapshot()

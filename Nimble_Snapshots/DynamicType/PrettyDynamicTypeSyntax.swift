@@ -3,7 +3,7 @@ import UIKit
 
 // MARK: - Nicer syntax using == operator
 
-public struct DynamicTypeSnapshot {
+public struct DynamicTypeSnapshot: Sendable {
     let name: String?
     let identifier: String?
     let record: Bool
@@ -33,7 +33,8 @@ public func recordDynamicTypeSnapshot(_ name: String? = nil,
                         deviceAgnostic: deviceAgnostic)
 }
 
-public func == (lhs: Nimble.SyncExpectation<Snapshotable>, rhs: DynamicTypeSnapshot) {
+@MainActor
+public func == <T: Snapshotable>(lhs: Nimble.SyncExpectation<T>, rhs: DynamicTypeSnapshot) {
     let shouldRecord = rhs.record || switchChecksWithRecords
     if let name = rhs.name {
         if shouldRecord {
@@ -51,20 +52,6 @@ public func == (lhs: Nimble.SyncExpectation<Snapshotable>, rhs: DynamicTypeSnaps
     }
 }
 
-public func == (lhs: Nimble.AsyncExpectation<Snapshotable>, rhs: DynamicTypeSnapshot) async {
-    let shouldRecord = rhs.record || switchChecksWithRecords
-    if let name = rhs.name {
-        if shouldRecord {
-            await lhs.to(recordDynamicTypeSnapshot(named: name, sizes: rhs.sizes, isDeviceAgnostic: rhs.deviceAgnostic))
-        } else {
-            await lhs.to(haveValidDynamicTypeSnapshot(named: name, sizes: rhs.sizes, isDeviceAgnostic: rhs.deviceAgnostic))
-        }
-
-    } else {
-        if shouldRecord {
-            await lhs.to(recordDynamicTypeSnapshot(sizes: rhs.sizes, isDeviceAgnostic: rhs.deviceAgnostic))
-        } else {
-            await lhs.to(haveValidDynamicTypeSnapshot(sizes: rhs.sizes, isDeviceAgnostic: rhs.deviceAgnostic))
-        }
-    }
+public func == <T: Snapshotable>(lhs: Nimble.AsyncExpectation<T>, rhs: DynamicTypeSnapshot) async {
+    await evaluateOnMainActor(lhs) { $0 == rhs }
 }

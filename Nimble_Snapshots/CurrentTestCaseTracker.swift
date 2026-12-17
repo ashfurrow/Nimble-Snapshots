@@ -1,21 +1,36 @@
 import XCTest
 
-/// Helper class providing access to the currently executing XCTestCase instance, if any
+/// Tracks the current XCTest case name. The lock protects state shared by XCTest observation callbacks.
 @objc
-public final class CurrentTestCaseTracker: NSObject, XCTestObservation {
+public final class CurrentTestCaseTracker: NSObject, XCTestObservation, @unchecked Sendable {
     @objc(sharedInstance)
     public static let shared = CurrentTestCaseTracker()
 
-    private(set) var currentTestCase: XCTestCase?
+    private let lock = NSLock()
+    private var currentTest: (id: ObjectIdentifier, name: String?)?
+
+    var currentTestName: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return currentTest?.name
+    }
 
     @objc
     public func testCaseWillStart(_ testCase: XCTestCase) {
-        currentTestCase = testCase
+        let name = testCase.sanitizedName
+        let id = ObjectIdentifier(testCase)
+        lock.lock()
+        defer { lock.unlock() }
+        currentTest = (id, name)
     }
 
     @objc
     public func testCaseDidFinish(_ testCase: XCTestCase) {
-        currentTestCase = nil
+        lock.lock()
+        defer { lock.unlock() }
+        if currentTest?.id == ObjectIdentifier(testCase) {
+            currentTest = nil
+        }
     }
 }
 

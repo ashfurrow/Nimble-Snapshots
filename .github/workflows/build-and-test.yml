@@ -33,20 +33,23 @@ jobs:
       - name: Create output dir
         run: mkdir output
 
-      - name: Run tests in Swift 5.X
+      - name: Run tests in Swift 6
         run: |
           set -o pipefail && xcodebuild \
             -project 'Bootstrap/Bootstrap.xcodeproj' \
             -scheme 'Bootstrap' \
             -sdk 'iphonesimulator' \
             -destination "$DESTINATION" \
-            SWIFT_VERSION=5.0 \
-            build test | tee output/xcodebuild_swift5.0.log
+            build test | tee output/xcodebuild_swift6.log
+
+      - name: Install SwiftLint
+        if: always()
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install swiftlint
 
       - name: Swiftlint
         if: always()
         run: |
-          swiftlint lint --no-cache --reporter junit | tee result.xml
+          set -o pipefail && swiftlint lint --no-cache --reporter junit | tee result.xml
       
       - name: Store Swiftlint artifacts
         if: always()

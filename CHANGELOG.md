@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Breaking:** Migrated to Swift tools version 6.0 and Swift 6 language mode with strict concurrency checking. `Snapshotable`, `FBSnapshotTest`, `ViewResizer`, `NBSMockedApplication`, global configuration functions (`setNimbleTestFolder`, `setNimbleTolerance`, `setNimblePixelTolerance`, `recordAllSnapshots`), synchronous snapshot operators, and `📷` are now `@MainActor`-isolated. Snapshot matchers can be created from any isolation context and render on the main actor, including when used with Nimble’s `AsyncExpectation`.
+- Fixed `haveValidDynamicTypeSnapshot` ignoring mismatches in non-final content-size categories; a mismatch in any category now fails the expectation and reports the first failing category.
 - **Breaking:** **Carthage support removed.** Nimble-Snapshots is now distributed exclusively via Swift Package Manager. The `Cartfile` and framework `Nimble_Snapshots.xcodeproj` have been removed.
 - **Breaking:** `SnapshotSize.intrinsic`, the default size for SwiftUI snapshots, no longer includes the device's safe area (such as the status bar or Dynamic Island inset) in the snapshot size. The same view now has the same size on every device. This requires iOS or tvOS 16.4 or later. Reference images recorded with `.intrinsic`, including SwiftUI snapshots that use the default size, need to be re-recorded. Fixes [#317](https://github.com/ashfurrow/Nimble-Snapshots/issues/317).
 - **CocoaPods support removed.** The CocoaPods trunk is becoming read-only, so the podspec is gone and no further versions will be published to CocoaPods. Existing pod versions keep working; use Swift Package Manager going forward. The Bootstrap test project now uses Swift packages (Quick 7, Nimble 14), with resolved versions committed.

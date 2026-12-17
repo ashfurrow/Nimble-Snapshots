@@ -3,12 +3,13 @@ import Nimble
 import QuartzCore
 import UIKit
 
-public enum ResizeMode {
+public enum ResizeMode: Sendable {
     case frame
     case constrains
-    case block(resizeBlock: (UIView, CGSize) -> Void)
+    case block(resizeBlock: @MainActor @Sendable (UIView, CGSize) -> Void)
     case custom(viewResizer: ViewResizer)
 
+    @MainActor
     func viewResizer() -> ViewResizer {
         switch self {
         case .frame:
@@ -26,7 +27,8 @@ public enum ResizeMode {
     }
 }
 
-public protocol ViewResizer {
+@MainActor
+public protocol ViewResizer: Sendable {
     func resize(view: UIView, for size: CGSize)
 }
 
@@ -38,9 +40,9 @@ struct FrameViewResizer: ViewResizer {
 }
 
 struct BlockViewResizer: ViewResizer {
-    let resizeBlock: (UIView, CGSize) -> Void
+    let resizeBlock: @MainActor @Sendable (UIView, CGSize) -> Void
 
-    init(block: @escaping (UIView, CGSize) -> Void) {
+    init(block: @MainActor @Sendable @escaping (UIView, CGSize) -> Void) {
         resizeBlock = block
     }
 
@@ -114,7 +116,7 @@ class ConstraintViewResizer: ViewResizer {
     }
 }
 
-public struct DynamicSizeSnapshot {
+public struct DynamicSizeSnapshot: Sendable {
     let name: String?
     let identifier: String?
     let record: Bool
@@ -138,21 +140,22 @@ public func haveValidDynamicSizeSnapshot<T: Snapshotable>(named name: String? = 
                                                           tolerance: CGFloat? = nil,
                                                           resizeMode: ResizeMode = .frame,
                                                           shouldIgnoreScale: Bool = false) -> Nimble.Matcher<T> {
-    Matcher { actualExpression in
-        performDynamicSizeSnapshotTest(name,
-                                       identifier: identifier,
-                                       sizes: sizes,
-                                       isDeviceAgnostic: isDeviceAgnostic,
-                                       usesDrawRect: usesDrawRect,
-                                       actualExpression: actualExpression,
-                                       tolerance: tolerance,
-                                       pixelTolerance: pixelTolerance,
-                                       isRecord: switchChecksWithRecords,
-                                       resizeMode: resizeMode,
-                                       shouldIgnoreScale: shouldIgnoreScale)
+    mainActorMatcher { actualExpression in
+        try performDynamicSizeSnapshotTest(name,
+                                           identifier: identifier,
+                                           sizes: sizes,
+                                           isDeviceAgnostic: isDeviceAgnostic,
+                                           usesDrawRect: usesDrawRect,
+                                           actualExpression: actualExpression,
+                                           tolerance: tolerance,
+                                           pixelTolerance: pixelTolerance,
+                                           isRecord: switchChecksWithRecords,
+                                           resizeMode: resizeMode,
+                                           shouldIgnoreScale: shouldIgnoreScale)
     }
 }
 
+@MainActor
 func performDynamicSizeSnapshotTest(_ name: String?,
                                     identifier: String? = nil,
                                     sizes: [String: CGSize],
@@ -163,9 +166,10 @@ func performDynamicSizeSnapshotTest(_ name: String?,
                                     pixelTolerance: CGFloat? = nil,
                                     isRecord: Bool,
                                     resizeMode: ResizeMode,
-                                    shouldIgnoreScale: Bool = false) -> MatcherResult {
-    // swiftlint:disable:next force_try force_unwrapping
-    let instance = try! actualExpression.evaluate()!
+                                    shouldIgnoreScale: Bool = false) throws -> MatcherResult {
+    guard let instance = try actualExpression.evaluate() else {
+        return MatcherResult(status: .fail, message: .fail("expected a Snapshotable instance, got nil"))
+    }
     let testFileLocation = actualExpression.location.filePath
     let referenceImageDirectory = getDefaultReferenceDirectory(testFileLocation)
     let snapshotName = sanitizedTestName(name)
@@ -175,8 +179,9 @@ func performDynamicSizeSnapshotTest(_ name: String?,
     let resizer = resizeMode.viewResizer()
 
     let result = sizes.map { sizeName, size -> Bool in
-        // swiftlint:disable:next force_unwrapping
-        let view = instance.snapshotObject!
+        guard let view = instance.snapshotObject else {
+            return false
+        }
         let finalSnapshotName = if let identifier {
             "\(snapshotName)_\(identifier)_\(sizeName)"
         } else {
@@ -187,7 +192,7 @@ func performDynamicSizeSnapshotTest(_ name: String?,
 
         let filename = "\(actualExpression.location.filePath)"
 
-        return FBSnapshotTest.compareSnapshot(instance, isDeviceAgnostic: isDeviceAgnostic, usesDrawRect: usesDrawRect,
+        return FBSnapshotTest.compareSnapshot(view, isDeviceAgnostic: isDeviceAgnostic, usesDrawRect: usesDrawRect,
                                               snapshot: finalSnapshotName, record: isRecord,
                                               referenceDirectory: referenceImageDirectory, tolerance: tolerance,
                                               perPixelTolerance: pixelTolerance,
@@ -233,20 +238,21 @@ public func recordDynamicSizeSnapshot<T: Snapshotable>(named name: String? = nil
                                                        usesDrawRect: Bool = false,
                                                        resizeMode: ResizeMode = .frame,
                                                        shouldIgnoreScale: Bool = false) -> Nimble.Matcher<T> {
-    Matcher { actualExpression in
-        performDynamicSizeSnapshotTest(name,
-                                       identifier: identifier,
-                                       sizes: sizes,
-                                       isDeviceAgnostic: isDeviceAgnostic,
-                                       usesDrawRect: usesDrawRect,
-                                       actualExpression: actualExpression,
-                                       isRecord: true,
-                                       resizeMode: resizeMode,
-                                       shouldIgnoreScale: shouldIgnoreScale)
+    mainActorMatcher { actualExpression in
+        try performDynamicSizeSnapshotTest(name,
+                                           identifier: identifier,
+                                           sizes: sizes,
+                                           isDeviceAgnostic: isDeviceAgnostic,
+                                           usesDrawRect: usesDrawRect,
+                                           actualExpression: actualExpression,
+                                           isRecord: true,
+                                           resizeMode: resizeMode,
+                                           shouldIgnoreScale: shouldIgnoreScale)
     }
 }
 
-public func == (lhs: Nimble.SyncExpectation<Snapshotable>, rhs: DynamicSizeSnapshot) {
+@MainActor
+public func == <T: Snapshotable>(lhs: Nimble.SyncExpectation<T>, rhs: DynamicSizeSnapshot) {
     if rhs.record {
         lhs.to(recordDynamicSizeSnapshot(named: rhs.name,
                                          identifier: rhs.identifier,
@@ -260,16 +266,6 @@ public func == (lhs: Nimble.SyncExpectation<Snapshotable>, rhs: DynamicSizeSnaps
     }
 }
 
-public func == (lhs: Nimble.AsyncExpectation<Snapshotable>, rhs: DynamicSizeSnapshot) async {
-    if rhs.record {
-        await lhs.to(recordDynamicSizeSnapshot(named: rhs.name,
-                                               identifier: rhs.identifier,
-                                               sizes: rhs.sizes,
-                                               resizeMode: rhs.resizeMode))
-    } else {
-        await lhs.to(haveValidDynamicSizeSnapshot(named: rhs.name,
-                                                  identifier: rhs.identifier,
-                                                  sizes: rhs.sizes,
-                                                  resizeMode: rhs.resizeMode))
-    }
+public func == <T: Snapshotable>(lhs: Nimble.AsyncExpectation<T>, rhs: DynamicSizeSnapshot) async {
+    await evaluateOnMainActor(lhs) { $0 == rhs }
 }
