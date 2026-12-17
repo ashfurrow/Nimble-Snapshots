@@ -40,7 +40,4 @@ opt_in_rules:
 disabled_rules:
   - identifier_name
 
-excluded:
-  - Carthage
-
 reporter: "xcode"      
