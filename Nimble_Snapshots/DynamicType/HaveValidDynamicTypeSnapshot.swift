@@ -154,15 +154,9 @@ private func updateTraitCollection(on element: Snapshotable) {
             updateTraitCollection(on: subview)
         }
     } else if let vc = environment as? UIViewController {
-        #if swift(>=4.2)
-            for child in vc.children {
-                updateTraitCollection(on: child)
-            }
-        #else
-            for child in vc.childViewControllers {
-                updateTraitCollection(on: child)
-            }
-        #endif
+        for child in vc.children {
+            updateTraitCollection(on: child)
+        }
 
         if vc.isViewLoaded {
             updateTraitCollection(on: vc.view)

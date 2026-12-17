@@ -1,11 +1,5 @@
 Bootstrap/Bootstrap.xcodeproj/xcuserdata/
 
-Nimble_Snapshots.xcodeproj/project.xcworkspace/xcuserdata/
-Nimble_Snapshots.xcodeproj/xcuserdata/
-
-# Carthage
-Carthage/Checkouts
-Carthage/Build
 build
 
 # Swift Package Manager

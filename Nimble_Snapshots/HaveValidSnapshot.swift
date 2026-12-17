@@ -1,10 +1,5 @@
-#if SWIFT_PACKAGE
-    import iOSSnapshotTestCase
-#else
-    import FBSnapshotTestCase
-#endif
-
 import Foundation
+import iOSSnapshotTestCase
 // Nimble 14 expressions and results are handed off synchronously by mainActorMatcher.
 @preconcurrency import Nimble
 import QuartzCore

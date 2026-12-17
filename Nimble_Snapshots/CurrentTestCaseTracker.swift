@@ -38,17 +38,9 @@ extension XCTestCase {
     var sanitizedName: String? {
         let fullName = name
         let characterSet = CharacterSet(charactersIn: "[]+-")
-        #if swift(>=4)
-            let name = fullName.components(separatedBy: characterSet).joined()
-        #else
-            let name = (fullName ?? "").components(separatedBy: characterSet).joined()
-        #endif
+        let name = fullName.components(separatedBy: characterSet).joined()
 
-        #if SWIFT_PACKAGE
-            let className: AnyClass? = NSClassFromString("Quick.QuickSpec")
-        #else
-            let className: AnyClass? = NSClassFromString("QuickSpec")
-        #endif
+        let className: AnyClass? = NSClassFromString("Quick.QuickSpec")
         if let quickClass = className, isKind(of: quickClass) {
             let className = String(describing: type(of: self))
             if let range = name.range(of: className), range.lowerBound == name.startIndex {
