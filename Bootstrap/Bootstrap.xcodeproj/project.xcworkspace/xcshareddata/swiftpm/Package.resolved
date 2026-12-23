@@ -1,5 +1,5 @@
 {
-  "originHash" : "52da25c6705a5451b48a9e905546f5cea280b70081a7d03dbf4184c31f66a3ca",
+  "originHash" : "bad1cb6f58e40a1bd482b962f3b82c548ce734b21443a552628d36c4d3f1f429",
   "pins" : [
     {
       "identity" : "cwlcatchexception",
@@ -17,15 +17,6 @@
       "state" : {
         "revision" : "0139c665ebb45e6a9fbdb68aabfd7c39f3fe0071",
         "version" : "2.2.2"
-      }
-    },
-    {
-      "identity" : "ios-snapshot-test-case",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/uber/ios-snapshot-test-case.git",
-      "state" : {
-        "revision" : "7b10770333a961be6e5a41c9ce04b8c6d3990126",
-        "version" : "8.0.0"
       }
     },
     {

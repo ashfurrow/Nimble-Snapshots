@@ -51,9 +51,7 @@ class WithoutQuickTests: XCTestCase {
     }
 
     func testUsesDrawRectRoundTripAndOrientation() throws {
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("NimbleSnapshotsDrawRect-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let tempDir = try makeTempDirectory("DrawRect")
         FBSnapshotTest.setReferenceImagesDirectory(tempDir.path)
         defer {
             FBSnapshotTest.setReferenceImagesDirectory(nil)
@@ -61,27 +59,19 @@ class WithoutQuickTests: XCTestCase {
         }
 
         let asymmetricView = makeAsymmetricView()
-        let recordLayerMatcher: Nimble.Matcher<UIView> = recordSnapshot(
-            named: "asymmetric_layer",
-            usesDrawRect: false
-        )
-        _ = try recordLayerMatcher.satisfies(expect(asymmetricView).expression)
+        _ = try recordSnapshot(named: "asymmetric_layer", usesDrawRect: false)
+            .satisfies(expect(asymmetricView).expression)
         expect(asymmetricView).to(haveValidSnapshot(named: "asymmetric_layer", usesDrawRect: true))
 
         let drawRectSpy = makeAsymmetricSpyView()
-        let recordDrawRectMatcher: Nimble.Matcher<UIView> = recordSnapshot(
-            named: "asymmetric_draw_rect",
-            usesDrawRect: true
-        )
-        _ = try recordDrawRectMatcher.satisfies(expect(drawRectSpy).expression)
+        _ = try recordSnapshot(named: "asymmetric_draw_rect", usesDrawRect: true)
+            .satisfies(expect(drawRectSpy).expression)
         expect(drawRectSpy).to(haveValidSnapshot(named: "asymmetric_draw_rect", usesDrawRect: true))
         XCTAssertEqual(drawRectSpy.drawHierarchyCallCount, 2)
     }
 
     func testUsesDrawRectCapturesUISwitchThumb() throws {
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("NimbleSnapshotsSwitch-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let tempDir = try makeTempDirectory("Switch")
         FBSnapshotTest.setReferenceImagesDirectory(tempDir.path)
         defer {
             FBSnapshotTest.setReferenceImagesDirectory(nil)
@@ -92,31 +82,100 @@ class WithoutQuickTests: XCTestCase {
         toggle.isOn = true
         toggle.sizeToFit()
 
-        let recordDrawRect: Nimble.Matcher<UIView> = recordSnapshot(
-            named: "uiswitch_draw_rect",
-            usesDrawRect: true
-        )
-        _ = try recordDrawRect.satisfies(expect(toggle).expression)
+        _ = try recordSnapshot(named: "uiswitch_draw_rect", usesDrawRect: true).satisfies(expect(toggle).expression)
         expect(toggle).to(haveValidSnapshot(named: "uiswitch_draw_rect", usesDrawRect: true))
-
-        let recordLayer: Nimble.Matcher<UIView> = recordSnapshot(
-            named: "uiswitch_layer",
-            usesDrawRect: false
-        )
-        _ = try recordLayer.satisfies(expect(toggle).expression)
+        _ = try recordSnapshot(named: "uiswitch_layer", usesDrawRect: false).satisfies(expect(toggle).expression)
 
         let folderURL = tempDir.appendingPathComponent("WithoutQuickTests")
         let files = try FileManager.default.contentsOfDirectory(at: folderURL, includingPropertiesForKeys: nil)
         let drawRectURL = try XCTUnwrap(files.first { $0.lastPathComponent.hasPrefix("uiswitch_draw_rect") })
         let layerURL = try XCTUnwrap(files.first { $0.lastPathComponent.hasPrefix("uiswitch_layer") })
-
-        let drawRectData = try Data(contentsOf: drawRectURL)
-        let layerData = try Data(contentsOf: layerURL)
         XCTAssertNotEqual(
-            drawRectData,
-            layerData,
+            try Data(contentsOf: drawRectURL),
+            try Data(contentsOf: layerURL),
             "UISwitch thumb should differ between drawHierarchy and layer rendering"
         )
+    }
+
+    func testSnapshotImageComparatorTolerancesAndWideColor() {
+        let size = CGSize(width: 10, height: 10)
+        let widerSize = CGSize(width: 12, height: 10)
+        let base = makeSolidImage(color: UIColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1), size: size)
+        let slightlyOff = makeSolidImage(color: UIColor(red: 0.51, green: 0.5, blue: 0.5, alpha: 1), size: size)
+        let wider = makeSolidImage(color: .gray, size: widerSize)
+        let extended = makeSolidImage(
+            color: UIColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1), size: size, preferredRange: .extended
+        )
+
+        XCTAssertEqual(compare(base, base), .equal)
+        XCTAssertEqual(compare(base, wider), .differentSizes(reference: size, captured: widerSize))
+        XCTAssertNotEqual(compare(base, slightlyOff), .equal)
+        XCTAssertEqual(compare(base, slightlyOff, perPixel: 0.02), .equal)
+        XCTAssertEqual(compare(base, extended, perPixel: 0.01), .equal)
+        XCTAssertEqual(SnapshotImageComparator.diffImage(reference: base, captured: wider).size, widerSize)
+    }
+
+    func testSnapshotFileNameNormalization() {
+        let scaled = SnapshotController.normalizedFileName(
+            baseName: "snap", identifier: nil, options: .screenScale, screenScale: 3
+        )
+        XCTAssertEqual(scaled, "snap@3x.png")
+
+        let unscaled = SnapshotController.normalizedFileName(
+            baseName: "my.snap", identifier: "id", options: [], screenScale: 3
+        )
+        XCTAssertEqual(unscaled, "my.snap_id.png")
+
+        let agnostic = SnapshotController.normalizedFileName(
+            baseName: "custom",
+            identifier: "bootstrap",
+            options: [.device, .os, .screenSize, .screenScale],
+            deviceModel: "iPhone",
+            osVersion: "27.2",
+            screenSize: CGSize(width: 402, height: 874),
+            screenScale: 3
+        )
+        XCTAssertEqual(agnostic, "custom_bootstrap_iPhone_27_2_402x874@3x.png")
+    }
+
+    func testSnapshotControllerSavesFailureDiffArtifacts() throws {
+        let tempDir = try makeTempDirectory("Diff")
+        let refDir = tempDir.appendingPathComponent("ref")
+        let diffDir = tempDir.appendingPathComponent("diff")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let recorder = SnapshotController(
+            folderName: "DiffSuite",
+            fileNameOptions: .screenScale,
+            recordMode: true,
+            referenceImagesDirectory: refDir.path,
+            imageDiffDirectory: diffDir.path,
+            usesDrawRect: false
+        )
+        XCTAssertTrue(recorder.compareSnapshot(
+            of: makeOrangeView(), named: "mismatch", identifier: nil, perPixelTolerance: 0, overallTolerance: 0
+        ))
+
+        let blue = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        blue.backgroundColor = .blue
+        let verifier = SnapshotController(
+            folderName: "DiffSuite",
+            fileNameOptions: .screenScale,
+            recordMode: false,
+            referenceImagesDirectory: refDir.path,
+            imageDiffDirectory: diffDir.path,
+            usesDrawRect: false
+        )
+        XCTAssertFalse(verifier.compareSnapshot(
+            of: blue, named: "mismatch", identifier: nil, perPixelTolerance: 0, overallTolerance: 0
+        ))
+
+        let files = try FileManager.default.contentsOfDirectory(
+            atPath: diffDir.appendingPathComponent("DiffSuite").path
+        )
+        XCTAssertTrue(files.contains { $0.hasPrefix("reference_mismatch") })
+        XCTAssertTrue(files.contains { $0.hasPrefix("failed_mismatch") })
+        XCTAssertTrue(files.contains { $0.hasPrefix("diff_mismatch") })
     }
 
     func testMatchersPropagateExpressionErrors() {
@@ -314,6 +373,36 @@ private func makeAsymmetricContainer<T: UIView>(_ container: T) -> T {
     container.addSubview(top)
     container.addSubview(bottom)
     return container
+}
+
+private func makeTempDirectory(_ suffix: String) throws -> URL {
+    let dir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("NimbleSnapshots\(suffix)-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+}
+
+private func compare(_ reference: UIImage,
+                     _ captured: UIImage,
+                     perPixel: CGFloat = 0,
+                     overall: CGFloat = 0) -> SnapshotComparisonResult {
+    SnapshotImageComparator.compare(
+        reference: reference, captured: captured, perPixelTolerance: perPixel, overallTolerance: overall
+    )
+}
+
+@MainActor
+private func makeSolidImage(color: UIColor,
+                            size: CGSize,
+                            preferredRange: UIGraphicsImageRendererFormat.Range = .standard) -> UIImage {
+    let format = UIGraphicsImageRendererFormat.default()
+    format.scale = 1
+    format.opaque = true
+    format.preferredRange = preferredRange
+    return UIGraphicsImageRenderer(size: size, format: format).image { context in
+        color.setFill()
+        context.fill(CGRect(origin: .zero, size: size))
+    }
 }
 
 private final class DrawHierarchySpyView: UIView {

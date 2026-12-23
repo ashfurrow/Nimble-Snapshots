@@ -3,8 +3,8 @@
 [![License](https://img.shields.io/github/license/ashfurrow/Nimble-Snapshots.svg)](https://github.com/ashfurrow/Nimble-Snapshots/blob/main/LICENSE)
 =============================
 
-[Nimble](https://github.com/Quick/Nimble) matchers for [iOSSnapshotTestCase](https://github.com/uber/ios-snapshot-test-case).
-Originally derived from [Expecta Matchers for FBSnapshotTestCase](https://github.com/dblock/ios-snapshot-test-case-expecta).
+Snapshot testing [Nimble](https://github.com/Quick/Nimble) matchers for UIKit and SwiftUI.
+Originally derived from [Expecta Matchers for FBSnapshotTestCase](https://github.com/dblock/ios-snapshot-test-case-expecta) and [iOSSnapshotTestCase](https://github.com/uber/ios-snapshot-test-case).
 
 <p align="center">
 <img src="http://gifs.ashfurrow.com/click.gif" />
