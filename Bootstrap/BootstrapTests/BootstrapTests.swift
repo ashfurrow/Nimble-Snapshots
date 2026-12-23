@@ -83,6 +83,14 @@ final class BootstrapTests: QuickSpec {
                 expect(view) == snapshot(usesDrawRect: true)
             }
 
+            it("has a valid snapshot of a switch when draw rect is turned on") {
+                let toggle = UISwitch()
+                toggle.isOn = true
+                toggle.sizeToFit()
+                // expect(toggle).to(recordSnapshot(usesDrawRect: true))
+                expect(toggle).to(haveValidSnapshot(usesDrawRect: true, tolerance: 0))
+            }
+
             it("handles recording with recordSnapshot") {
                 let view = makeView()
                 // Recorded with:
