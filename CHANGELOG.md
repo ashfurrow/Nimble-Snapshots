@@ -2,6 +2,7 @@
 
 ## Next
 
+- Fixed `usesDrawRect: true` snapshots to actually render via `drawHierarchy(in:afterScreenUpdates:)` into a standard-range image context so render-server UIKit views (such as `UISwitch`) are captured accurately and remain compatible with pixel comparison on wide-color simulators.
 - **Breaking:** Migrated to Swift tools version 6.0 and Swift 6 language mode with strict concurrency checking. `Snapshotable`, `FBSnapshotTest`, `ViewResizer`, `NBSMockedApplication`, global configuration functions (`setNimbleTestFolder`, `setNimbleTolerance`, `setNimblePixelTolerance`, `recordAllSnapshots`), synchronous snapshot operators, and `📷` are now `@MainActor`-isolated. Snapshot matchers can be created from any isolation context and render on the main actor, including when used with Nimble’s `AsyncExpectation`.
 - Fixed `haveValidDynamicTypeSnapshot` ignoring mismatches in non-final content-size categories; a mismatch in any category now fails the expectation and reports the first failing category.
 - **Breaking:** **Carthage support removed.** Nimble-Snapshots is now distributed exclusively via Swift Package Manager. The `Cartfile` and framework `Nimble_Snapshots.xcodeproj` have been removed.

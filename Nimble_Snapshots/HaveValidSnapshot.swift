@@ -63,14 +63,21 @@ public class FBSnapshotTest: NSObject {
         snapshotController.recordMode = record
         snapshotController.referenceImagesDirectory = referenceDirectory
         snapshotController.imageDiffDirectory = defaultImageDiffDirectory
-        // Keep layer rendering for compatibility with existing drawRect reference images.
+        // Render usesDrawRect snapshots with drawHierarchy into a standard-range image
+        // because iOSSnapshotTestCase's UIImage+Compare cannot build a CGBitmapContext
+        // for the extended-range P3 image produced by FBSnapshotTestController's renderer.
         snapshotController.usesDrawViewHierarchyInRect = false
+        let viewOrLayer: Any
         if usesDrawRect {
             DeterministicDrawingHelper.normalizeForSnapshot(snapshotObject)
+            viewOrLayer = DeterministicDrawingHelper.snapshotLayerUsingDrawHierarchy(for: snapshotObject)
+                ?? snapshotObject
+        } else {
+            viewOrLayer = snapshotObject
         }
 
         do {
-            try snapshotController.compareSnapshot(ofViewOrLayer: snapshotObject,
+            try snapshotController.compareSnapshot(ofViewOrLayer: viewOrLayer,
                                                    selector: Selector(snapshot),
                                                    identifier: identifier,
                                                    perPixelTolerance: perPixelTolerance,

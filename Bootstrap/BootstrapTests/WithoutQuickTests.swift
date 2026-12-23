@@ -38,6 +38,87 @@ class WithoutQuickTests: XCTestCase {
         XCTAssertEqual(instance.accessCount, 1)
     }
 
+    func testUsesDrawRectUsesDrawViewHierarchyInRect() {
+        let drawRectView = DrawHierarchySpyView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        drawRectView.backgroundColor = .orange
+        expect(drawRectView).to(haveValidSnapshot(named: kOrangeSnapshotName, usesDrawRect: true))
+        XCTAssertEqual(drawRectView.drawHierarchyCallCount, 1)
+
+        let layerView = DrawHierarchySpyView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        layerView.backgroundColor = .orange
+        expect(layerView).to(haveValidSnapshot(named: kOrangeSnapshotName, usesDrawRect: false))
+        XCTAssertEqual(layerView.drawHierarchyCallCount, 0)
+    }
+
+    func testUsesDrawRectRoundTripAndOrientation() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NimbleSnapshotsDrawRect-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        FBSnapshotTest.setReferenceImagesDirectory(tempDir.path)
+        defer {
+            FBSnapshotTest.setReferenceImagesDirectory(nil)
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+
+        let asymmetricView = makeAsymmetricView()
+        let recordLayerMatcher: Nimble.Matcher<UIView> = recordSnapshot(
+            named: "asymmetric_layer",
+            usesDrawRect: false
+        )
+        _ = try recordLayerMatcher.satisfies(expect(asymmetricView).expression)
+        expect(asymmetricView).to(haveValidSnapshot(named: "asymmetric_layer", usesDrawRect: true))
+
+        let drawRectSpy = makeAsymmetricSpyView()
+        let recordDrawRectMatcher: Nimble.Matcher<UIView> = recordSnapshot(
+            named: "asymmetric_draw_rect",
+            usesDrawRect: true
+        )
+        _ = try recordDrawRectMatcher.satisfies(expect(drawRectSpy).expression)
+        expect(drawRectSpy).to(haveValidSnapshot(named: "asymmetric_draw_rect", usesDrawRect: true))
+        XCTAssertEqual(drawRectSpy.drawHierarchyCallCount, 2)
+    }
+
+    func testUsesDrawRectCapturesUISwitchThumb() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NimbleSnapshotsSwitch-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        FBSnapshotTest.setReferenceImagesDirectory(tempDir.path)
+        defer {
+            FBSnapshotTest.setReferenceImagesDirectory(nil)
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+
+        let toggle = UISwitch()
+        toggle.isOn = true
+        toggle.sizeToFit()
+
+        let recordDrawRect: Nimble.Matcher<UIView> = recordSnapshot(
+            named: "uiswitch_draw_rect",
+            usesDrawRect: true
+        )
+        _ = try recordDrawRect.satisfies(expect(toggle).expression)
+        expect(toggle).to(haveValidSnapshot(named: "uiswitch_draw_rect", usesDrawRect: true))
+
+        let recordLayer: Nimble.Matcher<UIView> = recordSnapshot(
+            named: "uiswitch_layer",
+            usesDrawRect: false
+        )
+        _ = try recordLayer.satisfies(expect(toggle).expression)
+
+        let folderURL = tempDir.appendingPathComponent("WithoutQuickTests")
+        let files = try FileManager.default.contentsOfDirectory(at: folderURL, includingPropertiesForKeys: nil)
+        let drawRectURL = try XCTUnwrap(files.first { $0.lastPathComponent.hasPrefix("uiswitch_draw_rect") })
+        let layerURL = try XCTUnwrap(files.first { $0.lastPathComponent.hasPrefix("uiswitch_layer") })
+
+        let drawRectData = try Data(contentsOf: drawRectURL)
+        let layerData = try Data(contentsOf: layerURL)
+        XCTAssertNotEqual(
+            drawRectData,
+            layerData,
+            "UISwitch thumb should differ between drawHierarchy and layer rendering"
+        )
+    }
+
     func testMatchersPropagateExpressionErrors() {
         let expression = expect { () throws -> UIView in
             throw SnapshotExpressionError.failed
@@ -211,6 +292,36 @@ private final class CountingSnapshot: Snapshotable {
     var snapshotObject: UIView? {
         accessCount += 1
         return view
+    }
+}
+
+@MainActor
+private func makeAsymmetricView() -> UIView {
+    makeAsymmetricContainer(UIView(frame: CGRect(x: 0, y: 0, width: 60, height: 60)))
+}
+
+@MainActor
+private func makeAsymmetricSpyView() -> DrawHierarchySpyView {
+    makeAsymmetricContainer(DrawHierarchySpyView(frame: CGRect(x: 0, y: 0, width: 60, height: 60)))
+}
+
+@MainActor
+private func makeAsymmetricContainer<T: UIView>(_ container: T) -> T {
+    let top = UIView(frame: CGRect(x: 0, y: 0, width: 60, height: 30))
+    top.backgroundColor = .red
+    let bottom = UIView(frame: CGRect(x: 0, y: 30, width: 60, height: 30))
+    bottom.backgroundColor = .blue
+    container.addSubview(top)
+    container.addSubview(bottom)
+    return container
+}
+
+private final class DrawHierarchySpyView: UIView {
+    private(set) var drawHierarchyCallCount = 0
+
+    override func drawHierarchy(in rect: CGRect, afterScreenUpdates afterUpdates: Bool) -> Bool {
+        drawHierarchyCallCount += 1
+        return super.drawHierarchy(in: rect, afterScreenUpdates: afterUpdates)
     }
 }
 
