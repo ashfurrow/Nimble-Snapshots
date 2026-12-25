@@ -31,35 +31,51 @@ enum SnapshotImageComparator {
             )
         }
 
-        guard let refBytes = extractRGBABytes(from: refCG),
-              let capBytes = extractRGBABytes(from: capCG) else {
-            return .invalidImage
-        }
-
-        if refBytes.isEmpty {
+        let pixelCount = width * height
+        guard pixelCount > 0 else {
             return .equal
         }
 
-        return refBytes.withUnsafeBytes { reference in
-            capBytes.withUnsafeBytes { captured in
-                guard let refBase = reference.baseAddress, let capBase = captured.baseAddress else {
-                    return .invalidImage
-                }
-                if memcmp(refBase, capBase, reference.count) == 0 {
-                    return .equal
-                }
-                if overallTolerance == 0, perPixelTolerance == 0 {
-                    return .differentPixels(diffPercentage: 1.0)
-                }
-                return comparePixelBuffers(
-                    reference: refBase,
-                    captured: capBase,
-                    byteCount: reference.count,
-                    perPixelTolerance: perPixelTolerance,
-                    overallTolerance: overallTolerance
-                )
-            }
+        guard let refBuffer = extractRGBABuffer(from: refCG) else {
+            return .invalidImage
         }
+        defer { free(refBuffer) }
+
+        guard let capBuffer = extractRGBABuffer(from: capCG) else {
+            return .invalidImage
+        }
+        defer { free(capBuffer) }
+
+        return compareBuffers(
+            reference: refBuffer,
+            captured: capBuffer,
+            pixelCount: pixelCount,
+            perPixelTolerance: perPixelTolerance,
+            overallTolerance: overallTolerance
+        )
+    }
+
+    private static func compareBuffers(reference: UnsafeMutableRawPointer,
+                                       captured: UnsafeMutableRawPointer,
+                                       pixelCount: Int,
+                                       perPixelTolerance: CGFloat,
+                                       overallTolerance: CGFloat) -> SnapshotComparisonResult {
+        if memcmp(reference, captured, pixelCount * 4) == 0 {
+            return .equal
+        }
+        if overallTolerance == 0, perPixelTolerance == 0 {
+            return .differentPixels(diffPercentage: 1.0)
+        }
+
+        let refPixels = reference.bindMemory(to: UInt32.self, capacity: pixelCount)
+        let capPixels = captured.bindMemory(to: UInt32.self, capacity: pixelCount)
+        return comparePixelBuffers(
+            reference: refPixels,
+            captured: capPixels,
+            pixelCount: pixelCount,
+            perPixelTolerance: perPixelTolerance,
+            overallTolerance: overallTolerance
+        )
     }
 
     static func diffImage(reference: UIImage, captured: UIImage) -> UIImage {
@@ -86,41 +102,37 @@ enum SnapshotImageComparator {
         }
     }
 
-    private static func extractRGBABytes(from cgImage: CGImage) -> [UInt8]? {
+    private static func extractRGBABuffer(from cgImage: CGImage) -> UnsafeMutableRawPointer? {
         let width = cgImage.width
         let height = cgImage.height
         let bytesPerRow = width * 4
         let totalBytes = height * bytesPerRow
-        guard totalBytes > 0 else {
-            return []
+        guard let buffer = calloc(1, totalBytes) else {
+            return nil
         }
 
-        var bytes = [UInt8](repeating: 0, count: totalBytes)
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
-
-        let drew = bytes.withUnsafeMutableBytes { ptr -> Bool in
-            guard let context = CGContext(
-                data: ptr.baseAddress,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: bytesPerRow,
-                space: colorSpace,
-                bitmapInfo: bitmapInfo
-            ) else {
-                return false
-            }
-            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return true
+        guard let context = CGContext(
+            data: buffer,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        ) else {
+            free(buffer)
+            return nil
         }
 
-        return drew ? bytes : nil
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return buffer
     }
 
-    private static func comparePixelBuffers(reference: UnsafeRawPointer,
-                                            captured: UnsafeRawPointer,
-                                            byteCount: Int,
+    private static func comparePixelBuffers(reference: UnsafePointer<UInt32>,
+                                            captured: UnsafePointer<UInt32>,
+                                            pixelCount: Int,
                                             perPixelTolerance: CGFloat,
                                             overallTolerance: CGFloat) -> SnapshotComparisonResult {
         if perPixelTolerance >= 1 {
@@ -129,19 +141,22 @@ enum SnapshotImageComparator {
 
         // For integer deltas, delta / 256 <= tolerance is equivalent to delta <= floor(tolerance * 256).
         let maxDifference = perPixelTolerance > 0 ? Int(perPixelTolerance * 256) : 0
-        let pixelCount = CGFloat(byteCount / 4)
+        let totalPixels = CGFloat(pixelCount)
         var diffPixelCount = 0
-        var offset = 0
-        while offset < byteCount {
-            let refPixel = reference.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
-            let capPixel = captured.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
-            offset += 4
-            if refPixel == capPixel || pixelsMatch(refPixel, capPixel, maxDifference: maxDifference) {
+        var index = 0
+        while index < pixelCount {
+            let refPixel = reference[index]
+            let capPixel = captured[index]
+            index &+= 1
+            if refPixel == capPixel {
+                continue
+            }
+            if maxDifference > 0, pixelsMatch(refPixel, capPixel, maxDifference: maxDifference) {
                 continue
             }
 
-            diffPixelCount += 1
-            let percent = CGFloat(diffPixelCount) / pixelCount
+            diffPixelCount &+= 1
+            let percent = CGFloat(diffPixelCount) / totalPixels
             if percent > overallTolerance {
                 return .differentPixels(diffPercentage: percent)
             }
@@ -151,13 +166,14 @@ enum SnapshotImageComparator {
     }
 
     private static func pixelsMatch(_ reference: UInt32, _ captured: UInt32, maxDifference: Int) -> Bool {
-        guard maxDifference > 0 else {
-            return false
-        }
-
-        return abs(Int(reference & 0xFF) - Int(captured & 0xFF)) <= maxDifference &&
-            abs(Int((reference >> 8) & 0xFF) - Int((captured >> 8) & 0xFF)) <= maxDifference &&
-            abs(Int((reference >> 16) & 0xFF) - Int((captured >> 16) & 0xFF)) <= maxDifference &&
-            abs(Int(reference >> 24) - Int(captured >> 24)) <= maxDifference
+        let minDifference = -maxDifference
+        let diff0 = Int(reference & 0xFF) &- Int(captured & 0xFF)
+        let diff1 = Int((reference &>> 8) & 0xFF) &- Int((captured &>> 8) & 0xFF)
+        let diff2 = Int((reference &>> 16) & 0xFF) &- Int((captured &>> 16) & 0xFF)
+        let diff3 = Int(reference &>> 24) &- Int(captured &>> 24)
+        return diff0 >= minDifference && diff0 <= maxDifference &&
+            diff1 >= minDifference && diff1 <= maxDifference &&
+            diff2 >= minDifference && diff2 <= maxDifference &&
+            diff3 >= minDifference && diff3 <= maxDifference
     }
 }
