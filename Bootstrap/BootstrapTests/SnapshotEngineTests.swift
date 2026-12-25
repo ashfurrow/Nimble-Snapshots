@@ -175,6 +175,51 @@ final class SnapshotEngineTests: XCTestCase {
     }
 }
 
+extension SnapshotEngineTests {
+    func testOddPixelCountsIncludeTheLastPixel() throws {
+        for (width, height) in [(1, 1), (3, 3), (7, 5)] {
+            let count = width * height
+            let fraction = 1 / CGFloat(count)
+            let reference = try makeRGBAImage(width: width, height: height)
+            let captured = try makeRGBAImage(width: width, height: height) {
+                $0 == count - 1 ? [0, 0, 1, 255] : [0, 0, 0, 255]
+            }
+
+            XCTAssertEqual(compare(reference, reference), .equal)
+            XCTAssertEqual(compare(reference, captured, perPixel: 1 / 256), .equal)
+            XCTAssertEqual(compare(reference, captured, overall: fraction), .equal)
+            XCTAssertEqual(
+                compare(reference, captured, overall: fraction.nextDown),
+                .differentPixels(diffPercentage: fraction)
+            )
+        }
+    }
+
+    func testFirstExcessPixelInPair() throws {
+        let reference = try makeRGBAImage(width: 3, height: 3)
+        let captured = try makeRGBAImage(width: 3, height: 3) { $0 < 4 ? [1, 0, 0, 255] : [0, 0, 0, 255] }
+        XCTAssertEqual(compare(reference, captured, overall: 2 / 9), .differentPixels(diffPercentage: 3 / 9))
+    }
+
+    func testChunkBoundariesAndScatteredDifferences() throws {
+        let reference = try makeRGBAImage(width: 17, height: 17)
+        let singles = [31, 32, 63, 64, 127, 128, 255, 256, 288].map { [$0] }
+        for indices in singles + [[62, 63, 64, 65], [0, 100, 200]] {
+            let captured = try makeRGBAImage(width: 17, height: 17) {
+                indices.contains($0) ? [0, 1, 0, 255] : [0, 0, 0, 255]
+            }
+            let expected: CGFloat = indices.count == 1 ? 1 / 289 : 3 / 289
+            let threshold: CGFloat = indices.count == 1 ? 0.001 : 2 / 289
+            XCTAssertEqual(compare(reference, captured, overall: CGFloat(indices.count) / 289), .equal, "\(indices)")
+            XCTAssertEqual(
+                compare(reference, captured, overall: threshold),
+                .differentPixels(diffPercentage: expected),
+                "\(indices)"
+            )
+        }
+    }
+}
+
 private func compare(_ reference: UIImage,
                      _ captured: UIImage,
                      perPixel: CGFloat = 0,
@@ -200,17 +245,19 @@ private func makeSolidImage(color: UIColor,
 
 private typealias RGBA = SIMD4<UInt8>
 
-// Each pixel represents one percent of the image. Specify premultiplied bytes to avoid UIColor rounding.
-private func makeRGBAImage(_ pixel: (Int) -> RGBA = { _ in [0, 0, 0, 255] }) throws -> UIImage {
-    let pixels = (0..<100).map(pixel)
+// Specify premultiplied bytes to avoid UIColor rounding. By default each pixel represents one percent.
+private func makeRGBAImage(width: Int = 10,
+                           height: Int = 10,
+                           _ pixel: (Int) -> RGBA = { _ in [0, 0, 0, 255] }) throws -> UIImage {
+    let pixels = (0..<(width * height)).map(pixel)
     let data = pixels.withUnsafeBytes { Data($0) }
     let provider = try XCTUnwrap(CGDataProvider(data: data as CFData))
     let image = try XCTUnwrap(CGImage(
-        width: 10,
-        height: 10,
+        width: width,
+        height: height,
         bitsPerComponent: 8,
         bitsPerPixel: 32,
-        bytesPerRow: 40,
+        bytesPerRow: width * 4,
         space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
         bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
         provider: provider,
