@@ -1,3 +1,7 @@
+// This Swift snapshot controller is based on the MIT-licensed
+// iOSSnapshotTestCase (originally FBSnapshotTestCase) by Facebook and Uber.
+// https://github.com/uber/ios-snapshot-test-case
+
 import Foundation
 import QuartzCore
 import UIKit

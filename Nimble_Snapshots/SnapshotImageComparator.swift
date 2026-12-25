@@ -1,4 +1,9 @@
+// This Swift image comparison and diff logic is based on the MIT-licensed
+// iOSSnapshotTestCase (originally FBSnapshotTestCase) by Facebook and Uber.
+// https://github.com/uber/ios-snapshot-test-case
+
 import CoreGraphics
+import Foundation
 import UIKit
 
 enum SnapshotComparisonResult: Equatable, Sendable {
@@ -31,17 +36,30 @@ enum SnapshotImageComparator {
             return .invalidImage
         }
 
-        if overallTolerance == 0, perPixelTolerance == 0 {
-            return refBytes == capBytes ? .equal : .differentPixels(diffPercentage: 1.0)
+        if refBytes.isEmpty {
+            return .equal
         }
 
-        return comparePixelBuffers(
-            reference: refBytes,
-            captured: capBytes,
-            pixelCount: width * height,
-            perPixelTolerance: perPixelTolerance,
-            overallTolerance: overallTolerance
-        )
+        return refBytes.withUnsafeBytes { reference in
+            capBytes.withUnsafeBytes { captured in
+                guard let refBase = reference.baseAddress, let capBase = captured.baseAddress else {
+                    return .invalidImage
+                }
+                if memcmp(refBase, capBase, reference.count) == 0 {
+                    return .equal
+                }
+                if overallTolerance == 0, perPixelTolerance == 0 {
+                    return .differentPixels(diffPercentage: 1.0)
+                }
+                return comparePixelBuffers(
+                    reference: refBase,
+                    captured: capBase,
+                    byteCount: reference.count,
+                    perPixelTolerance: perPixelTolerance,
+                    overallTolerance: overallTolerance
+                )
+            }
+        }
     }
 
     static func diffImage(reference: UIImage, captured: UIImage) -> UIImage {
@@ -100,25 +118,30 @@ enum SnapshotImageComparator {
         return drew ? bytes : nil
     }
 
-    private static func comparePixelBuffers(reference: [UInt8],
-                                            captured: [UInt8],
-                                            pixelCount: Int,
+    private static func comparePixelBuffers(reference: UnsafeRawPointer,
+                                            captured: UnsafeRawPointer,
+                                            byteCount: Int,
                                             perPixelTolerance: CGFloat,
                                             overallTolerance: CGFloat) -> SnapshotComparisonResult {
-        guard pixelCount > 0 else {
+        if perPixelTolerance >= 1 {
             return .equal
         }
 
+        // For integer deltas, delta / 256 <= tolerance is equivalent to delta <= floor(tolerance * 256).
+        let maxDifference = perPixelTolerance > 0 ? Int(perPixelTolerance * 256) : 0
+        let pixelCount = CGFloat(byteCount / 4)
         var diffPixelCount = 0
-
-        for index in 0..<pixelCount {
-            let offset = index * 4
-            if pixelsMatch(reference: reference, captured: captured, offset: offset, tolerance: perPixelTolerance) {
+        var offset = 0
+        while offset < byteCount {
+            let refPixel = reference.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
+            let capPixel = captured.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
+            offset += 4
+            if refPixel == capPixel || pixelsMatch(refPixel, capPixel, maxDifference: maxDifference) {
                 continue
             }
 
             diffPixelCount += 1
-            let percent = CGFloat(diffPixelCount) / CGFloat(pixelCount)
+            let percent = CGFloat(diffPixelCount) / pixelCount
             if percent > overallTolerance {
                 return .differentPixels(diffPercentage: percent)
             }
@@ -127,30 +150,14 @@ enum SnapshotImageComparator {
         return .equal
     }
 
-    private static func pixelsMatch(reference: [UInt8],
-                                    captured: [UInt8],
-                                    offset: Int,
-                                    tolerance: CGFloat) -> Bool {
-        let refRed = reference[offset]
-        let refGreen = reference[offset + 1]
-        let refBlue = reference[offset + 2]
-        let refAlpha = reference[offset + 3]
-
-        let capRed = captured[offset]
-        let capGreen = captured[offset + 1]
-        let capBlue = captured[offset + 2]
-        let capAlpha = captured[offset + 3]
-
-        if refRed == capRed, refGreen == capGreen, refBlue == capBlue, refAlpha == capAlpha {
-            return true
-        }
-        guard tolerance > 0 else {
+    private static func pixelsMatch(_ reference: UInt32, _ captured: UInt32, maxDifference: Int) -> Bool {
+        guard maxDifference > 0 else {
             return false
         }
 
-        return CGFloat(abs(Int(refRed) - Int(capRed))) / 256.0 <= tolerance &&
-            CGFloat(abs(Int(refGreen) - Int(capGreen))) / 256.0 <= tolerance &&
-            CGFloat(abs(Int(refBlue) - Int(capBlue))) / 256.0 <= tolerance &&
-            CGFloat(abs(Int(refAlpha) - Int(capAlpha))) / 256.0 <= tolerance
+        return abs(Int(reference & 0xFF) - Int(captured & 0xFF)) <= maxDifference &&
+            abs(Int((reference >> 8) & 0xFF) - Int((captured >> 8) & 0xFF)) <= maxDifference &&
+            abs(Int((reference >> 16) & 0xFF) - Int((captured >> 16) & 0xFF)) <= maxDifference &&
+            abs(Int(reference >> 24) - Int(captured >> 24)) <= maxDifference
     }
 }
