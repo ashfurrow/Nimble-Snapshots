@@ -1,8 +1,6 @@
 import Foundation
-import iOSSnapshotTestCase
 // Nimble 14 expressions and results are handed off synchronously by mainActorMatcher.
 @preconcurrency import Nimble
-import QuartzCore
 import UIKit
 
 @MainActor
@@ -51,62 +49,30 @@ public class FBSnapshotTest: NSObject {
                                identifier: String? = nil,
                                shouldIgnoreScale: Bool = false) -> Bool {
         let testName = parseFilename(filename: filename)
-        let snapshotController = FBSnapshotTestController(test: self)
-        snapshotController.folderName = testName
-        if isDeviceAgnostic {
-            snapshotController.fileNameOptions = [.device, .OS, .screenSize, .screenScale]
+        let fileNameOptions: SnapshotFileNameOptions = if isDeviceAgnostic {
+            [.device, .os, .screenSize, .screenScale]
         } else if shouldIgnoreScale {
-            snapshotController.fileNameOptions = .none
+            []
         } else {
-            snapshotController.fileNameOptions = .screenScale
-        }
-        snapshotController.recordMode = record
-        snapshotController.referenceImagesDirectory = referenceDirectory
-        snapshotController.imageDiffDirectory = defaultImageDiffDirectory
-        // Render usesDrawRect snapshots with drawHierarchy into a standard-range image
-        // because iOSSnapshotTestCase's UIImage+Compare cannot build a CGBitmapContext
-        // for the extended-range P3 image produced by FBSnapshotTestController's renderer.
-        snapshotController.usesDrawViewHierarchyInRect = false
-        let viewOrLayer: Any
-        if usesDrawRect {
-            DeterministicDrawingHelper.normalizeForSnapshot(snapshotObject)
-            viewOrLayer = DeterministicDrawingHelper.snapshotLayerUsingDrawHierarchy(for: snapshotObject)
-                ?? snapshotObject
-        } else {
-            viewOrLayer = snapshotObject
+            .screenScale
         }
 
-        do {
-            try snapshotController.compareSnapshot(ofViewOrLayer: viewOrLayer,
-                                                   selector: Selector(snapshot),
-                                                   identifier: identifier,
-                                                   perPixelTolerance: perPixelTolerance,
-                                                   overallTolerance: tolerance)
+        let controller = SnapshotController(
+            folderName: testName,
+            fileNameOptions: fileNameOptions,
+            recordMode: record,
+            referenceImagesDirectory: referenceDirectory,
+            imageDiffDirectory: defaultImageDiffDirectory,
+            usesDrawRect: usesDrawRect
+        )
 
-            let image = try snapshotController.referenceImage(for: Selector(snapshot), identifier: identifier)
-            attach(image: image, named: "Reference_\(snapshot)")
-        } catch {
-            let info = (error as NSError).userInfo
-            if let ref = info[FBReferenceImageKey] as? UIImage {
-                attach(image: ref, named: "Reference_\(snapshot)")
-            }
-            if let captured = info[FBCapturedImageKey] as? UIImage {
-                attach(image: captured, named: "Captured_\(snapshot)")
-            }
-            if let diff = info[FBDiffedImageKey] as? UIImage {
-                attach(image: diff, named: "Diffed_\(snapshot)")
-            }
-            return false
-        }
-        return true
-    }
-
-    private static func attach(image: UIImage, named name: String) {
-        XCTContext.runActivity(named: name) { activity in
-            let attachment = XCTAttachment(image: image)
-            attachment.name = name
-            activity.add(attachment)
-        }
+        return controller.compareSnapshot(
+            of: snapshotObject,
+            named: snapshot,
+            identifier: identifier,
+            perPixelTolerance: perPixelTolerance,
+            overallTolerance: tolerance
+        )
     }
 }
 

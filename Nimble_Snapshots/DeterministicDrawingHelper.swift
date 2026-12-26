@@ -15,7 +15,7 @@ enum DeterministicDrawingHelper {
         RunLoop.main.run(until: Date())
     }
 
-    static func snapshotLayerUsingDrawHierarchy(for view: UIView) -> CALayer? {
+    static func renderUsingDrawHierarchy(_ view: UIView) -> UIImage? {
         let bounds = view.bounds
         guard bounds.width > 0, bounds.height > 0 else {
             return nil
@@ -45,19 +45,9 @@ enum DeterministicDrawingHelper {
 
         let drawRect = CGRect(origin: .zero, size: bounds.size)
         let renderer = UIGraphicsImageRenderer(size: bounds.size, format: format)
-        let image = renderer.image { _ in
+        return renderer.image { _ in
             view.drawHierarchy(in: drawRect, afterScreenUpdates: true)
         }
-
-        guard let cgImage = image.cgImage else {
-            return nil
-        }
-
-        let layer = CALayer()
-        layer.bounds = drawRect
-        layer.contentsScale = image.scale
-        layer.contents = cgImage
-        return layer
     }
 
     private static func normalizeViewHierarchyLayout(_ view: UIView) {

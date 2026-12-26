@@ -14,8 +14,6 @@ let package = Package(
         )
     ],
     dependencies: [
-        .package(url: "https://github.com/uber/ios-snapshot-test-case.git",
-                 .upToNextMajor(from: "8.0.0")),
         .package(url: "https://github.com/Quick/Nimble.git",
                  .upToNextMajor(from: "14.0.0"))
     ],
@@ -23,7 +21,6 @@ let package = Package(
         .target(
             name: "Nimble-Snapshots",
             dependencies: [
-                .product(name: "iOSSnapshotTestCase", package: "ios-snapshot-test-case"),
                 .product(name: "Nimble", package: "Nimble")
             ],
             path: "Nimble_Snapshots",
@@ -33,6 +30,8 @@ let package = Package(
                       "DeterministicDrawingHelper.swift",
                       "HaveValidSnapshot.swift",
                       "PrettySyntax.swift",
+                      "SnapshotController.swift",
+                      "SnapshotImageComparator.swift",
                       "Snapshotable.swift",
                       "DynamicSize",
                       "DynamicType"]
@@ -47,6 +46,8 @@ let package = Package(
                       "DeterministicDrawingHelper.swift",
                       "HaveValidSnapshot.swift",
                       "PrettySyntax.swift",
+                      "SnapshotController.swift",
+                      "SnapshotImageComparator.swift",
                       "Snapshotable.swift",
                       "DynamicSize",
                       "DynamicType"],

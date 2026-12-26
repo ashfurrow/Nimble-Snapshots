@@ -51,9 +51,7 @@ class WithoutQuickTests: XCTestCase {
     }
 
     func testUsesDrawRectRoundTripAndOrientation() throws {
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("NimbleSnapshotsDrawRect-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let tempDir = try makeTempDirectory("DrawRect")
         FBSnapshotTest.setReferenceImagesDirectory(tempDir.path)
         defer {
             FBSnapshotTest.setReferenceImagesDirectory(nil)
@@ -61,27 +59,19 @@ class WithoutQuickTests: XCTestCase {
         }
 
         let asymmetricView = makeAsymmetricView()
-        let recordLayerMatcher: Nimble.Matcher<UIView> = recordSnapshot(
-            named: "asymmetric_layer",
-            usesDrawRect: false
-        )
-        _ = try recordLayerMatcher.satisfies(expect(asymmetricView).expression)
+        _ = try recordSnapshot(named: "asymmetric_layer", usesDrawRect: false)
+            .satisfies(expect(asymmetricView).expression)
         expect(asymmetricView).to(haveValidSnapshot(named: "asymmetric_layer", usesDrawRect: true))
 
         let drawRectSpy = makeAsymmetricSpyView()
-        let recordDrawRectMatcher: Nimble.Matcher<UIView> = recordSnapshot(
-            named: "asymmetric_draw_rect",
-            usesDrawRect: true
-        )
-        _ = try recordDrawRectMatcher.satisfies(expect(drawRectSpy).expression)
+        _ = try recordSnapshot(named: "asymmetric_draw_rect", usesDrawRect: true)
+            .satisfies(expect(drawRectSpy).expression)
         expect(drawRectSpy).to(haveValidSnapshot(named: "asymmetric_draw_rect", usesDrawRect: true))
         XCTAssertEqual(drawRectSpy.drawHierarchyCallCount, 2)
     }
 
     func testUsesDrawRectCapturesUISwitchThumb() throws {
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("NimbleSnapshotsSwitch-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let tempDir = try makeTempDirectory("Switch")
         FBSnapshotTest.setReferenceImagesDirectory(tempDir.path)
         defer {
             FBSnapshotTest.setReferenceImagesDirectory(nil)
@@ -92,29 +82,17 @@ class WithoutQuickTests: XCTestCase {
         toggle.isOn = true
         toggle.sizeToFit()
 
-        let recordDrawRect: Nimble.Matcher<UIView> = recordSnapshot(
-            named: "uiswitch_draw_rect",
-            usesDrawRect: true
-        )
-        _ = try recordDrawRect.satisfies(expect(toggle).expression)
+        _ = try recordSnapshot(named: "uiswitch_draw_rect", usesDrawRect: true).satisfies(expect(toggle).expression)
         expect(toggle).to(haveValidSnapshot(named: "uiswitch_draw_rect", usesDrawRect: true))
-
-        let recordLayer: Nimble.Matcher<UIView> = recordSnapshot(
-            named: "uiswitch_layer",
-            usesDrawRect: false
-        )
-        _ = try recordLayer.satisfies(expect(toggle).expression)
+        _ = try recordSnapshot(named: "uiswitch_layer", usesDrawRect: false).satisfies(expect(toggle).expression)
 
         let folderURL = tempDir.appendingPathComponent("WithoutQuickTests")
         let files = try FileManager.default.contentsOfDirectory(at: folderURL, includingPropertiesForKeys: nil)
         let drawRectURL = try XCTUnwrap(files.first { $0.lastPathComponent.hasPrefix("uiswitch_draw_rect") })
         let layerURL = try XCTUnwrap(files.first { $0.lastPathComponent.hasPrefix("uiswitch_layer") })
-
-        let drawRectData = try Data(contentsOf: drawRectURL)
-        let layerData = try Data(contentsOf: layerURL)
         XCTAssertNotEqual(
-            drawRectData,
-            layerData,
+            try Data(contentsOf: drawRectURL),
+            try Data(contentsOf: layerURL),
             "UISwitch thumb should differ between drawHierarchy and layer rendering"
         )
     }
@@ -314,6 +292,13 @@ private func makeAsymmetricContainer<T: UIView>(_ container: T) -> T {
     container.addSubview(top)
     container.addSubview(bottom)
     return container
+}
+
+private func makeTempDirectory(_ suffix: String) throws -> URL {
+    let dir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("NimbleSnapshots\(suffix)-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
 }
 
 private final class DrawHierarchySpyView: UIView {
